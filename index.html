@@ -1665,14 +1665,15 @@ $('#nearBtn').onclick=()=>{ if(S.nearOn&&S.myPos){ S.nearOn=false; renderNear();
 const ROLES={cs:{t:'موظف خدمات العملاء',sec:['cs']},sup_cs:{t:'مشرف خدمات العملاء',sec:['cs'],sup:true},op:{t:'فني تشغيل وصيانة',sec:['op']},sup_op:{t:'مشرف التشغيل والصيانة',sec:['op'],sup:true}};
 Object.assign(S,{staff:[],emp:null,isAdmin:false,staffLoaded:false});
 const staffById=id=>S.staff.find(x=>x.id===id);
-function myName(){ return S.emp?.name || (GH.me()&&staffById(GH.me())?.name) || (S.isAdmin?'المدير':''); }
+function myName(){ return S.emp?.name || (GH.me()&&staffById(GH.me())?.name) || (S.isAdmin?'Abdulsalam':''); }
 const staffByUid=uid=>uid?S.staff.find(x=>x.uid===uid):undefined;
-function legacyStaff(sv){ if(sv.emp||sv.byName||!sv.by||sv.by===S.me) return null; return S.staff.find(x=>(x.name||'').includes('سليمان'))||null; }
+function isLegacy(rec){ return !!(rec&&!rec.emp&&!rec.byName&&rec.by&&rec.by!==S.me); }
+function legacyStaff(sv){ if(sv.emp||sv.byName||!sv.by||sv.by===S.me) return null; return S.staff.find(x=>/سليمان|sulaiman|suleiman/i.test(x.name||''))||null; }
 function keyOf(sv){ if(sv.emp) return 'e:'+sv.emp; const st=staffByUid(sv.by)||legacyStaff(sv); return st?'e:'+st.id:(sv.by||''); }
 function achCats(key){ const o={}; for(const sv of S.surveys.values()){ const k=keyOf(sv); if(k!==key) continue; const c=catOf(sv); o[c]=(o[c]||0)+1; } return o; }
-function who(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by)||legacyStaff(rec); return e?`<span>${esc(e.name)}</span>`:`<span data-uid="${esc(rec?.by||'')}">${esc(S.names[rec?.by]||rec?.byName||'—')}</span>`; }
-function whoTxt(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by)||legacyStaff(rec); return e?e.name:(S.names[rec?.by]||rec?.byName||(S.isAdmin&&rec?.by&&rec.by===S.me?'المدير':'')); }
-function uidName(uid){ const st=staffByUid(uid); if(st) return st.name; if(S.names[uid]) return S.names[uid]; if(S.isAdmin&&uid&&uid===S.me) return 'المدير'; for(const sv of S.surveys.values()){ if(sv.by===uid&&sv.byName) return sv.byName; } return ''; }
+function who(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by)||legacyStaff(rec); return e?`<span>${esc(e.name)}</span>`:`<span data-uid="${esc(rec?.by||'')}">${esc(S.names[rec?.by]||rec?.byName||(isLegacy(rec)?'Sulaiman':'')||'—')}</span>`; }
+function whoTxt(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by)||legacyStaff(rec); return e?e.name:(S.names[rec?.by]||rec?.byName||(isLegacy(rec)?'Sulaiman':'')||(S.isAdmin&&rec?.by&&rec.by===S.me?'Abdulsalam':'')); }
+function uidName(uid){ const st=staffByUid(uid); if(st) return st.name; if(S.names[uid]) return S.names[uid]; if(uid&&uid!==S.me&&[...S.surveys.values()].some(sv=>sv.by===uid&&!sv.emp&&!sv.byName)) return 'Sulaiman'; if(S.isAdmin&&uid&&uid===S.me) return 'Abdulsalam'; for(const sv of S.surveys.values()){ if(sv.by===uid&&sv.byName) return sv.byName; } return ''; }
 function canSec(sec){ return S.isAdmin||!!(S.emp&&ROLES[S.emp.role]?.sec.includes(sec)); }
 function isSup(){ return S.isAdmin||!!ROLES[S.emp?.role]?.sup; }
 const PERMS=[['visit','تسجيل الزيارات والقراءات'],['ops','عمليات المحابس والبلاغات'],['export','تصدير القوائم والتقارير']];
