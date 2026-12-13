@@ -837,7 +837,7 @@ async function exportXlsx(){
     const s4=campTargets().map(r=>({'العميل':r.name,'الحساب':r.account,'المخطط':r.sector,'الحالة في النظام':r.sysStatus||r.status,'الجوال':r.mobile,'مرحلة التوصيل':campStage(r.id),'ملاحظات':S.camp[r.id]?.notes||''}));
     const s5=S.compl.map(c=>({'التاريخ':fmtDate(c.at),'النوع':c.type,'المخطط':c.sector,'الحالة':c.status==='open'?'مفتوحة':c.status==='converted'?'حُوّلت للتشغيل':'مغلقة','التفاصيل':c.notes}));
     const s6=billFlags().map(({r,reasons})=>({'العميل':r.name,'العداد':r.meter,'الحساب':r.account,'المخطط':r.sector,'السبب':reasons.join(' · ')}));
-    const achMap=new Map(); for(const sv of S.surveys.values()){ const k=keyOf(sv); if(!achMap.has(k)) achMap.set(k,{name: sv.emp?(staffById(sv.emp)?.name||'موظف'):(uidName(sv.by)||'—'), total:0, cats:{}}); const a=achMap.get(k); a.total++; const ct=CATS[catOf(sv)].t; a.cats[ct]=(a.cats[ct]||0)+1; }
+    const achMap=new Map(); for(const sv of S.surveys.values()){ const k=keyOf(sv); if(!achMap.has(k)) achMap.set(k,{name: sv.emp?(staffById(sv.emp)?.name||'موظف'):(legacyStaff(sv)?.name||uidName(sv.by)||'—'), total:0, cats:{}}); const a=achMap.get(k); a.total++; const ct=CATS[catOf(sv)].t; a.cats[ct]=(a.cats[ct]||0)+1; }
     const s7=[...achMap.values()].sort((a,b)=>b.total-a.total).map(a=>{ const row={'الموظف':a.name,'إجمالي الزيارات':a.total}; Object.values(CATS).forEach(v=>{ row[v.t]=a.cats[v.t]||0; }); return row; });
     [['إنجاز الموظفين',s7],['حملة التوصيل',s4],['الشكاوى',s5],['مراجعة الفوترة',s6]].forEach(([n,d])=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(d.length?d:[{'':'لا توجد سجلات'}]),n));
     const data=XLSX.write(wb,{type:'array',bookType:'xlsx'});
@@ -1667,11 +1667,12 @@ Object.assign(S,{staff:[],emp:null,isAdmin:false,staffLoaded:false});
 const staffById=id=>S.staff.find(x=>x.id===id);
 function myName(){ return S.emp?.name || (GH.me()&&staffById(GH.me())?.name) || (S.isAdmin?'المدير':''); }
 const staffByUid=uid=>uid?S.staff.find(x=>x.uid===uid):undefined;
-function keyOf(sv){ if(sv.emp) return 'e:'+sv.emp; const st=staffByUid(sv.by); return st?'e:'+st.id:(sv.by||''); }
+function legacyStaff(sv){ if(sv.emp||sv.byName||!sv.by||sv.by===S.me) return null; return S.staff.find(x=>(x.name||'').includes('سليمان'))||null; }
+function keyOf(sv){ if(sv.emp) return 'e:'+sv.emp; const st=staffByUid(sv.by)||legacyStaff(sv); return st?'e:'+st.id:(sv.by||''); }
 function achCats(key){ const o={}; for(const sv of S.surveys.values()){ const k=keyOf(sv); if(k!==key) continue; const c=catOf(sv); o[c]=(o[c]||0)+1; } return o; }
-function who(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by); return e?`<span>${esc(e.name)}</span>`:`<span data-uid="${esc(rec?.by||'')}">${esc(S.names[rec?.by]||rec?.byName||'—')}</span>`; }
-function whoTxt(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by); return e?e.name:(S.names[rec?.by]||rec?.byName||(S.isAdmin&&rec?.by&&rec.by===S.me?'(—)':'')); }
-function uidName(uid){ const st=staffByUid(uid); if(st) return st.name; if(S.names[uid]) return S.names[uid]; if(S.isAdmin&&uid&&uid===S.me) return '(—)'; for(const sv of S.surveys.values()){ if(sv.by===uid&&sv.byName) return sv.byName; } return ''; }
+function who(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by)||legacyStaff(rec); return e?`<span>${esc(e.name)}</span>`:`<span data-uid="${esc(rec?.by||'')}">${esc(S.names[rec?.by]||rec?.byName||'—')}</span>`; }
+function whoTxt(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by)||legacyStaff(rec); return e?e.name:(S.names[rec?.by]||rec?.byName||(S.isAdmin&&rec?.by&&rec.by===S.me?'المدير':'')); }
+function uidName(uid){ const st=staffByUid(uid); if(st) return st.name; if(S.names[uid]) return S.names[uid]; if(S.isAdmin&&uid&&uid===S.me) return 'المدير'; for(const sv of S.surveys.values()){ if(sv.by===uid&&sv.byName) return sv.byName; } return ''; }
 function canSec(sec){ return S.isAdmin||!!(S.emp&&ROLES[S.emp.role]?.sec.includes(sec)); }
 function isSup(){ return S.isAdmin||!!ROLES[S.emp?.role]?.sup; }
 const PERMS=[['visit','تسجيل الزيارات والقراءات'],['ops','عمليات المحابس والبلاغات'],['export','تصدير القوائم والتقارير']];
