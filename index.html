@@ -698,7 +698,7 @@ function openForm({r,s,kind}){
       mismatch:!!(r&&state.kind==='meter'&&$('#fMismatch').checked), mismatchNote:(r&&$('#fMismatch').checked)?$('#fMisNote').value.trim():'',
       lat:state.lat||null, lng:state.lng||null, sector:state.sector||r?.sector||null, inBoundary:state.lat?!!state.inBoundary:true,
       photoMeter:state.photoMeter||'', photoProperty:state.photoProperty||'', notes:$('#fNotes').value.trim(),
-      by: ex?.by || S.me || '', emp: ex?.emp || S.emp?.id || '', at: ex?.at || new Date().toISOString(), editedBy: ex?S.me||'':'', editedEmp: ex?S.emp?.id||'':'', editedAt: ex?new Date().toISOString():'' };
+      by: ex?.by || S.me || '', emp: ex?.emp || S.emp?.id || '', byName: ex?.byName || myName(), at: ex?.at || new Date().toISOString(), editedBy: ex?S.me||'':'', editedEmp: ex?S.emp?.id||'':'', editedAt: ex?new Date().toISOString():'' };
     const id = ex?.id || (state.regId ? 's-'+state.regId : 's-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
     const btn=$('#fSave'); btn.disabled=true; btn.textContent='جارٍ الحفظ…';
     try{ await S.db.collection('surveys').doc(id).set(doc); closeSheet(); toast('تم حفظ الزيارة'); afterVisit(doc); }
@@ -758,7 +758,7 @@ function stats(){
   const all=rowsAll(); const cat={pend:0}; Object.keys(CATS).forEach(k=>cat[k]=0); all.forEach(x=>cat[x.cat]++);
   const sec={}; GEO.sectors.forEach(s=>sec[s.n]={reg:0,visited:0,new:0,total:0});
   all.forEach(x=>{const k=x.sector||0; if(!sec[k]) sec[k]={reg:0,visited:0,new:0,total:0}; if(x.r) sec[k].reg++; if(x.r&&x.cat!=='pend') sec[k].visited++; if(!x.r) sec[k].new++; sec[k].total++;});
-  const by={}; for(const s of S.surveys.values()){ const k=s.emp?'e:'+s.emp:(s.by||''); by[k]=(by[k]||0)+1; }
+  const by={}; for(const s of S.surveys.values()){ const k=keyOf(s); by[k]=(by[k]||0)+1; }
   return {all,cat,sec,by,reg:S.registry.size,visited:all.filter(x=>x.r&&x.cat!=='pend').length,surveys:S.surveys.size};
 }
 function renderDash(){
@@ -780,7 +780,7 @@ function renderDash(){
   <div class="card"><h2>المخططات الفرعية</h2><div class="tbl-wrap"><table><thead><tr><th>المخطط</th><th>في القائمة</th><th>تمت زيارته</th><th>جديد غير مسجل</th><th>الإجمالي</th></tr></thead><tbody>
     ${Object.entries(st.sec).filter(([k])=>k!=='0'||st.sec[0].total).map(([k,v])=>`<tr><td>${k==='0'?'بدون موقع':'مخطط '+k}</td><td class="n">${v.reg}</td><td class="n">${v.visited}</td><td class="n">${v.new}</td><td class="n">${v.total}</td></tr>`).join('')}
   </tbody></table></div></div>
-  <div class="card" style="${isSup()?'':'display:none'}"><h2>إنجاز الفريق</h2>${Object.keys(st.by).length?`<div class="tbl-wrap"><table><tbody>${Object.entries(st.by).sort((a,b)=>b[1]-a[1]).map(([id,n])=>`<tr><td>${id.startsWith('e:')?esc(staffById(id.slice(2))?.name||'موظف'):`<span data-uid="${esc(id)}">${esc(S.names[id]||'—')}</span>`}</td><td class="n">${n}</td></tr>`).join('')}</tbody></table></div>`:'<div class="muted small">لم تُسجَّل أي زيارة بعد. أول تسجيل يظهر هنا باسم من سجّله.</div>'}</div>
+  <div class="card" style="${S.isAdmin?'':'display:none'}"><h2>إنجاز الفريق</h2>${Object.keys(st.by).length?`<div class="tbl-wrap"><table><thead><tr><th>الموظف</th><th class="n">الإجمالي</th>${Object.values(CATS).map(v=>`<th class="n">${esc(v.t)}</th>`).join('')}</tr></thead><tbody>${Object.entries(st.by).sort((a,b)=>b[1]-a[1]).map(([id,n])=>`<tr><td>${id.startsWith('e:')?esc(staffById(id.slice(2))?.name||'موظف'):`<span data-uid="${esc(id)}">${esc(uidName(id)||'—')}</span>`}</td><td class="n">${n}</td>${Object.keys(CATS).map(k=>`<td class="n">${achCats(id)[k]||0}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<div class="muted small">لم تُسجَّل أي زيارة بعد. أول تسجيل يظهر هنا باسم من سجّله.</div>'}</div>
   ${canExp()?`<div class="card"><h2>تصدير إلى إكسل</h2><p class="muted small" style="margin:0 0 10px">ملف فيه ثلاث أوراق: الزيارات الميدانية، وعدادات القائمة مع نتيجة كل عداد، والملخص.</p>
     <button class="btn primary" id="xExport" ${S.downloads?'':'disabled'}>تصدير ملف إكسل</button>${S.downloads?'':'<div class="small muted" style="margin-top:8px">التصدير غير متاح في هذا العرض.</div>'}</div>`:''}
   <div class="card" id="qrCard"><h2>باركود الدخول للزملاء</h2><div class="qr"><canvas id="qrC" width="180" height="180"></canvas><div class="side">
@@ -837,7 +837,7 @@ async function exportXlsx(){
     const s4=campTargets().map(r=>({'العميل':r.name,'الحساب':r.account,'المخطط':r.sector,'الحالة في النظام':r.sysStatus||r.status,'الجوال':r.mobile,'مرحلة التوصيل':campStage(r.id),'ملاحظات':S.camp[r.id]?.notes||''}));
     const s5=S.compl.map(c=>({'التاريخ':fmtDate(c.at),'النوع':c.type,'المخطط':c.sector,'الحالة':c.status==='open'?'مفتوحة':c.status==='converted'?'حُوّلت للتشغيل':'مغلقة','التفاصيل':c.notes}));
     const s6=billFlags().map(({r,reasons})=>({'العميل':r.name,'العداد':r.meter,'الحساب':r.account,'المخطط':r.sector,'السبب':reasons.join(' · ')}));
-    const achMap=new Map(); for(const sv of S.surveys.values()){ const k=sv.emp?'e:'+sv.emp:(sv.by||''); if(!achMap.has(k)) achMap.set(k,{name: sv.emp?(staffById(sv.emp)?.name||'موظف'):(S.names[sv.by]||'—'), total:0, cats:{}}); const a=achMap.get(k); a.total++; const ct=CATS[catOf(sv)].t; a.cats[ct]=(a.cats[ct]||0)+1; }
+    const achMap=new Map(); for(const sv of S.surveys.values()){ const k=keyOf(sv); if(!achMap.has(k)) achMap.set(k,{name: sv.emp?(staffById(sv.emp)?.name||'موظف'):(uidName(sv.by)||'—'), total:0, cats:{}}); const a=achMap.get(k); a.total++; const ct=CATS[catOf(sv)].t; a.cats[ct]=(a.cats[ct]||0)+1; }
     const s7=[...achMap.values()].sort((a,b)=>b.total-a.total).map(a=>{ const row={'الموظف':a.name,'إجمالي الزيارات':a.total}; Object.values(CATS).forEach(v=>{ row[v.t]=a.cats[v.t]||0; }); return row; });
     [['إنجاز الموظفين',s7],['حملة التوصيل',s4],['الشكاوى',s5],['مراجعة الفوترة',s6]].forEach(([n,d])=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(d.length?d:[{'':'لا توجد سجلات'}]),n));
     const data=XLSX.write(wb,{type:'array',bookType:'xlsx'});
@@ -1074,7 +1074,7 @@ function openOpsUpdate(p){
     `<button class="btn primary" id="ouSave">حفظ</button><button class="btn" id="ouBack">رجوع</button>`);
   $('#ouS').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#ouS').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false')); b.setAttribute('aria-pressed','true'); st=b.dataset.k; });
   $('#ouBack').onclick=closeSheet;
-  $('#ouSave').onclick=async()=>{ try{ await S.db.collection('opsUpdates').doc(p.id).set({status:st,lastMaint:$('#ouD').value,notes:$('#ouN').value.trim(),by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()},{merge:true}); closeSheet(); toast('تم الحفظ'); }catch(e){ toast('تعذّر الحفظ'); } };
+  $('#ouSave').onclick=async()=>{ try{ await S.db.collection('opsUpdates').doc(p.id).set({status:st,lastMaint:$('#ouD').value,notes:$('#ouN').value.trim(),by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()},{merge:true}); closeSheet(); toast('تم الحفظ'); }catch(e){ toast('تعذّر الحفظ'); } };
 }
 function assetLabel(id){ const p=symById[id]; return p?(p.type==='valve'?'محبس ':'حنفية حريق ')+id:id; }
 function openValveOp({asset,woId,action,reason}){
@@ -1113,7 +1113,7 @@ function openValveOp({asset,woId,action,reason}){
     const p=symById[st.asset]; const L2=locate(p.ll[0],p.ll[1]); const exp=$('#vExp').value;
     const doc={asset:st.asset,assetType:p.type,action:st.action,pct:st.action==='throttle'?st.pct:st.action==='close'?0:st.action==='open'?100:null,
       turns:$('#vTurns').value||'',reason:['open','close','throttle'].includes(st.action)?st.reason:'',expectedOpen:['close','throttle'].includes(st.action)&&exp?new Date(exp).toISOString():'',
-      woId:$('#vWo').value||'',sector:L2.sector,notes:$('#vNotes').value.trim(),by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()};
+      woId:$('#vWo').value||'',sector:L2.sector,notes:$('#vNotes').value.trim(),by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()};
     const b=$('#vSave'); b.disabled=true; b.textContent='جارٍ الحفظ…';
     try{ await S.db.collection('valveOps').add(doc); closeSheet(); toast('تم تسجيل العملية'); }
     catch(e){ b.disabled=false; b.textContent='حفظ العملية'; toast((e?.code==='invalid_argument'||e?.code==='permission-denied')?'حسابك لا يملك صلاحية الحفظ':'تعذّر الحفظ، حاول مرة أخرى'); }
@@ -1152,7 +1152,7 @@ function openWOForm({lat,lng}){
   $('#wSave').onclick=async()=>{
     if(!st.type){ toast('اختر نوع البلاغ'); return; } if(!st.lat){ toast('حدّد موقع البلاغ'); return; }
     const doc={type:st.type,priority:st.priority,status:'new',lat:st.lat,lng:st.lng,sector:st.sector,lossRate:LEAK_TYPES.includes(st.type)?(+$('#wLoss').value||0):0,
-      desc:$('#wDesc').value.trim(),photoBefore:st.photo,photoAfter:'',by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString(),startedAt:'',startedBy:'',doneAt:'',doneBy:'',repairNotes:''};
+      desc:$('#wDesc').value.trim(),photoBefore:st.photo,photoAfter:'',by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString(),startedAt:'',startedBy:'',doneAt:'',doneBy:'',repairNotes:''};
     const b=$('#wSave'); b.disabled=true; b.textContent='جارٍ الحفظ…';
     try{ const ref=await S.db.collection('workOrders').add(doc); closeSheet(); toast('تم حفظ البلاغ'); setTimeout(()=>openWODetail(ref.id),300); }
     catch(e){ b.disabled=false; b.textContent='حفظ البلاغ'; toast('تعذّر الحفظ'); }
@@ -1246,7 +1246,7 @@ function startShiftForm(ph){
     const checklist={}; $('.sheet').querySelectorAll('[data-c]').forEach(c=>checklist[c.dataset.c]=c.checked);
     const now=new Date().toISOString(); const b=$('#sGo'); b.disabled=true;
     try{ if(ph) await S.db.collection('shifts').doc(ph.id).update({ackBy:S.me||'',ackAt:now});
-      await S.db.collection('shifts').add({type,startAt:now,by:S.me||'',emp:S.emp?.id||'',checklist,supplyStart:$('#sSup').value||'',prevId:ph?.id||'',status:'open',endAt:'',handover:'',supplyEnd:'',ackBy:'',ackAt:''});
+      await S.db.collection('shifts').add({type,startAt:now,by:S.me||'',emp:S.emp?.id||'',byName:myName(),checklist,supplyStart:$('#sSup').value||'',prevId:ph?.id||'',status:'open',endAt:'',handover:'',supplyEnd:'',ackBy:'',ackAt:''});
       closeSheet(); toast('تم استلام الوردية'); }catch(e){ b.disabled=false; toast('تعذّر الحفظ'); }
   };
 }
@@ -1282,7 +1282,7 @@ function openLoss(){
   openSheet('تقليل الفاقد',body,'');
   $('#nSave')&&($('#nSave').onclick=async()=>{ const m=$('#nM').value; if(!/^\d{4}-\d{2}$/.test(m)){ toast('اختر الشهر'); return; }
     const sup=+$('#nS').value, bil=+$('#nB').value; if(!sup){ toast('أدخل كمية المياه المغذّاة'); return; }
-    try{ await S.db.collection('nrw').doc(m).set({supplied:sup,billed:bil||0,by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}); toast('تم الحفظ'); setTimeout(openLoss,400); }catch(e){ toast('تعذّر الحفظ'); } });
+    try{ await S.db.collection('nrw').doc(m).set({supplied:sup,billed:bil||0,by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); toast('تم الحفظ'); setTimeout(openLoss,400); }catch(e){ toast('تعذّر الحفظ'); } });
 }
 
 /* ---- pressure readings ---- */
@@ -1306,7 +1306,7 @@ function wirePressure(st){
   $('#pSave')&&($('#pSave').onclick=async()=>{ const id=$('#pPt').value.trim().toUpperCase(); const p=symById[id];
     const ll=p?p.ll:(st.lat?[st.lat,st.lng]:null); const bar=+$('#pV').value;
     if(!ll){ toast('اختر النقطة أو حدّدها على الخريطة'); return; } if(!bar){ toast('أدخل قراءة الضغط'); return; }
-    try{ await S.db.collection('pressure').add({point:p?id:'',lat:ll[0],lng:ll[1],sector:locate(ll[0],ll[1]).sector,bar,note:$('#pN').value.trim(),by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}); toast('تم حفظ القراءة'); setTimeout(openPressure,400); }catch(e){ toast('تعذّر الحفظ'); } });
+    try{ await S.db.collection('pressure').add({point:p?id:'',lat:ll[0],lng:ll[1],sector:locate(ll[0],ll[1]).sector,bar,note:$('#pN').value.trim(),by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); toast('تم حفظ القراءة'); setTimeout(openPressure,400); }catch(e){ toast('تعذّر الحفظ'); } });
 }
 
 /* ---- preventive maintenance ---- */
@@ -1387,7 +1387,7 @@ function openCommSector(n){
   $('#cmSave')&&($('#cmSave').onclick=async()=>{ const out={}; const sh=$('.sheet');
     STAGES.forEach(([id])=>{ const st=sh.querySelector(`[data-s="${id}"] [aria-pressed="true"]`).dataset.k; const date=sh.querySelector(`[data-d="${id}"]`).value; const result=sh.querySelector(`[data-r="${id}"]`).value.trim();
       const old=c[id]||{}; const changed=st!==(old.st||'wait')||date!==(old.date||'')||result!==(old.result||'');
-      out[id]=changed?{st,date,result,by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}:{st:old.st||'wait',date:old.date||'',result:old.result||'',by:old.by||'',at:old.at||''}; });
+      out[id]=changed?{st,date,result,by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}:{st:old.st||'wait',date:old.date||'',result:old.result||'',by:old.by||'',at:old.at||''}; });
     try{ await S.db.collection('comm').doc('s'+n).set(out); toast('تم الحفظ'); setTimeout(openComm,300); }catch(e){ toast('تعذّر الحفظ'); } });
 }
 
@@ -1425,7 +1425,7 @@ function showIsolation(R){
   $('#isoCopyP')&&($('#isoCopyP').onclick=()=>copyText(phones.join('\n')));
   $('#isoClear').onclick=()=>{ isoLayer.clearLayers(); closeSheet(); };
   $('#isoClose')&&($('#isoClose').onclick=async()=>{ const exp=$('#isoExp').value; const b=$('#isoClose'); b.disabled=true; let ok=0;
-    for(const id of R.valves){ const p=symById[id]; try{ await S.db.collection('valveOps').add({asset:id,assetType:'valve',action:'close',pct:0,turns:'',reason:'صيانة مجدولة',expectedOpen:exp?new Date(exp).toISOString():'',woId:'',sector:locate(p.ll[0],p.ll[1]).sector,notes:`عزل جزء من الشبكة · ${R.cust.length} عميل متأثر`,by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}); ok++; }catch(e){} }
+    for(const id of R.valves){ const p=symById[id]; try{ await S.db.collection('valveOps').add({asset:id,assetType:'valve',action:'close',pct:0,turns:'',reason:'صيانة مجدولة',expectedOpen:exp?new Date(exp).toISOString():'',woId:'',sector:locate(p.ll[0],p.ll[1]).sector,notes:`عزل جزء من الشبكة · ${R.cust.length} عميل متأثر`,by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); ok++; }catch(e){} }
     toast(`تم تسجيل إغلاق ${ok} محبس`); b.textContent='تم التسجيل'; });
 }
 
@@ -1444,7 +1444,7 @@ function openPump(){
     ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>الوقت</th><th>العداد</th><th>الكمية منذ السابقة</th><th>ساعات</th><th>الخزان</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${fmtDate(r.at)}</td><td class="n">${esc(r.flow)}</td><td class="n">${r.vol==null?'—':r.vol.toLocaleString('en',{maximumFractionDigits:1})}</td><td class="n">${esc(r.hours||'')}</td><td class="n" style="color:var(${num(r.tank)<25&&r.tank!==''?'--c-bad':'--ink'})">${r.tank!==''&&r.tank!=null?esc(r.tank)+'%':''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="small muted">سجّل قراءة عداد التدفق مرة يومياً على الأقل، وتُحسب كمية الضخ تلقائياً وتغذّي حساب الفاقد.</div>'}`;
   openSheet('سجل الضخ والخزان',body,'');
   $('#puSave')&&($('#puSave').onclick=async()=>{ const f=$('#puF').value; if(!f){ toast('أدخل قراءة عداد التدفق'); return; }
-    try{ await S.db.collection('pumping').add({flow:+f,hours:$('#puH').value||'',tank:$('#puT').value||'',notes:$('#puN').value.trim(),by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}); toast('تم الحفظ'); setTimeout(openPump,400); }catch(e){ toast('تعذّر الحفظ'); } });
+    try{ await S.db.collection('pumping').add({flow:+f,hours:$('#puH').value||'',tank:$('#puT').value||'',notes:$('#puN').value.trim(),by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); toast('تم الحفظ'); setTimeout(openPump,400); }catch(e){ toast('تعذّر الحفظ'); } });
 }
 
 /* ---------- 4. جودة المياه ---------- */
@@ -1466,7 +1466,7 @@ function openQuality(st0){
   $('#qPick')&&($('#qPick').onclick=()=>startPick(p=>{ if(p){st.lat=p.lat;st.lng=p.lng;} openQuality(st); }));
   $('#qSave')&&($('#qSave').onclick=async()=>{ const id=$('#qPt').value.trim().toUpperCase(); const p=symById[id]; const ll=p?p.ll:(st.lat?[st.lat,st.lng]:null);
     if(!ll){ toast('اختر النقطة'); return; } const cl=$('#qCl').value, tu=$('#qTu').value; if(cl===''&&tu===''){ toast('أدخل الكلور أو العكارة'); return; }
-    try{ await S.db.collection('quality').add({point:p?id:'',lat:ll[0],lng:ll[1],sector:locate(ll[0],ll[1]).sector,cl,turb:tu,note:$('#qN').value.trim(),by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}); toast('تم الحفظ'); setTimeout(()=>openQuality(),400); }catch(e){ toast('تعذّر الحفظ'); } });
+    try{ await S.db.collection('quality').add({point:p?id:'',lat:ll[0],lng:ll[1],sector:locate(ll[0],ll[1]).sector,cl,turb:tu,note:$('#qN').value.trim(),by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); toast('تم الحفظ'); setTimeout(()=>openQuality(),400); }catch(e){ toast('تعذّر الحفظ'); } });
 }
 
 /* ---------- 5. الفاقد لكل مخطط (يُضاف إلى شاشة الفاقد) ---------- */
@@ -1502,7 +1502,7 @@ function openAsset(id){
     `${canW()?'<button class="btn primary" id="asSave">حفظ</button>':''}<button class="btn" id="asMap">على الخريطة</button><button class="btn" id="asBack">رجوع</button>`);
   $('#asMap').onclick=()=>{ closeSheet(); setSection('op'); showView('omap'); map.fitBounds(L.polyline(pts).getBounds(),{padding:[40,40]}); };
   $('#asBack').onclick=()=>{ segLayer.clearLayers(); openAssets(); };
-  $('#asSave')&&($('#asSave').onclick=async()=>{ try{ await S.db.collection('pipes').doc('p'+id).set({label:$('#asL').value.trim(),install:$('#asI').value,notes:$('#asN').value.trim(),by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}); toast('تم الحفظ'); }catch(e){ toast('تعذّر الحفظ'); } });
+  $('#asSave')&&($('#asSave').onclick=async()=>{ try{ await S.db.collection('pipes').doc('p'+id).set({label:$('#asL').value.trim(),install:$('#asI').value,notes:$('#asN').value.trim(),by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); toast('تم الحفظ'); }catch(e){ toast('تعذّر الحفظ'); } });
 }
 
 /* ---------- 7. حملة توصيل العملاء ---------- */
@@ -1528,8 +1528,8 @@ function openCampItem(id){
     `${canW()?'<button class="btn primary" id="cpSave">حفظ</button>':''}${r.lat?`<a class="btn go" href="https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lng}" target="_blank" rel="noopener">اذهب</a>`:''}<button class="btn" id="cpBack">رجوع</button>`);
   $('#cpS').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#cpS').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false')); b.setAttribute('aria-pressed','true'); stage=b.dataset.k; });
   $('#cpBack').onclick=()=>openCampaign();
-  $('#cpSave')&&($('#cpSave').onclick=async()=>{ const now=new Date().toISOString(); const hist=(c.history||[]).concat(stage!==campStage(id)?[{stage,at:now,by:S.me||'',emp:S.emp?.id||''}]:[]).slice(-20);
-    try{ await S.db.collection('campaign').doc(id).set({stage,notes:$('#cpN').value.trim(),history:hist,by:S.me||'',emp:S.emp?.id||'',at:now}); toast('تم الحفظ'); setTimeout(()=>openCampaign(),300); }catch(e){ toast('تعذّر الحفظ'); } });
+  $('#cpSave')&&($('#cpSave').onclick=async()=>{ const now=new Date().toISOString(); const hist=(c.history||[]).concat(stage!==campStage(id)?[{stage,at:now,by:S.me||'',emp:S.emp?.id||'',byName:myName()}]:[]).slice(-20);
+    try{ await S.db.collection('campaign').doc(id).set({stage,notes:$('#cpN').value.trim(),history:hist,by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:now}); toast('تم الحفظ'); setTimeout(()=>openCampaign(),300); }catch(e){ toast('تعذّر الحفظ'); } });
 }
 
 /* ---------- 9. الشكاوى ---------- */
@@ -1550,7 +1550,7 @@ function openComplaintForm(){
   $('#ckPick').onclick=()=>startPick(p=>{ if(p){st.lat=p.lat;st.lng=p.lng;} loc(); });
   $('#ckC').onclick=closeSheet;
   $('#ckSave').onclick=async()=>{ if(!st.type){ toast('اختر نوع الشكوى'); return; } if(!st.lat){ toast('حدّد الموقع أو أدخل رقم عداد مسجل'); return; }
-    try{ await S.db.collection('complaints').add({type:st.type,regId:st.regId||'',lat:st.lat,lng:st.lng,sector:locate(st.lat,st.lng).sector,notes:$('#ckN').value.trim(),status:'open',woId:'',by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}); closeSheet(); toast('تم حفظ الشكوى'); }catch(e){ toast('تعذّر الحفظ'); } };
+    try{ await S.db.collection('complaints').add({type:st.type,regId:st.regId||'',lat:st.lat,lng:st.lng,sector:locate(st.lat,st.lng).sector,notes:$('#ckN').value.trim(),status:'open',woId:'',by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); closeSheet(); toast('تم حفظ الشكوى'); }catch(e){ toast('تعذّر الحفظ'); } };
 }
 function openComplaints(){
   const open=S.compl.filter(c=>c.status==='open'), rest=S.compl.filter(c=>c.status!=='open').slice(0,30);
@@ -1568,7 +1568,7 @@ function openComplaint(id){
   openSheet('شكوى: '+c.type,`<dl class="kv"><dt>العميل</dt><dd>${esc(r?.name||'غير مسجل')}</dd>${r?.mobile?`<dt>الجوال</dt><dd class="num" style="user-select:all">${esc(r.mobile)} ${telBtn(r.mobile)}</dd>`:''}<dt>المخطط</dt><dd>${c.sector||'—'}</dd><dt>التاريخ</dt><dd>${fmtDate(c.at)}</dd><dt>التفاصيل</dt><dd>${esc(c.notes||'—')}</dd>${c.woId?'<dt>بلاغ التشغيل</dt><dd>محوّل</dd>':''}</dl>`,
     `${can&&c.type!=='ارتفاع فاتورة'?'<button class="btn primary" id="ckWo">تحويل لقسم التشغيل</button>':''}${can?'<button class="btn" id="ckClose">إغلاق الشكوى</button>':''}<a class="btn go" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}" target="_blank" rel="noopener">اذهب</a>`);
   $('#ckClose')&&($('#ckClose').onclick=async()=>{ try{ await S.db.collection('complaints').doc(id).update({status:'closed',closedAt:new Date().toISOString(),closedBy:S.me||''}); closeSheet(); toast('أُغلقت الشكوى'); }catch(e){ toast('تعذّر التحديث'); } });
-  $('#ckWo')&&($('#ckWo').onclick=async()=>{ try{ const ref=await S.db.collection('workOrders').add({type:C2W[c.type]||'أخرى',priority:'normal',status:'new',lat:c.lat,lng:c.lng,sector:c.sector,lossRate:0,desc:`محوّل من شكوى عميل: ${c.type}${c.notes?' — '+c.notes:''}`,photoBefore:'',photoAfter:'',by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString(),startedAt:'',startedBy:'',doneAt:'',doneBy:'',repairNotes:'',complaintId:id});
+  $('#ckWo')&&($('#ckWo').onclick=async()=>{ try{ const ref=await S.db.collection('workOrders').add({type:C2W[c.type]||'أخرى',priority:'normal',status:'new',lat:c.lat,lng:c.lng,sector:c.sector,lossRate:0,desc:`محوّل من شكوى عميل: ${c.type}${c.notes?' — '+c.notes:''}`,photoBefore:'',photoAfter:'',by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString(),startedAt:'',startedBy:'',doneAt:'',doneBy:'',repairNotes:'',complaintId:id});
     await S.db.collection('complaints').doc(id).update({status:'converted',woId:ref.id}); closeSheet(); toast('حُوّلت إلى بلاغ تشغيل'); }catch(e){ toast('تعذّر التحويل'); } });
 }
 
@@ -1632,7 +1632,7 @@ function askMyPos(){
   $('#mpGo').onclick=async()=>{ const p=parseCoords($('#mpC').value); const r=findReg($('#mpQ').value); const pl=!p&&$('#mpS').value.trim()?findPlace($('#mpS').value):null;
     if(pl){ closeSheet(); setMyPos({lat:pl.lat,lng:pl.lng},pl.kind+': '+pl.name); return; }
     if(!p&&$('#mpS').value.trim()){ toast('لم أجد هذا الاسم. الصق إحداثياته واحفظه باسمه مرة واحدة'); return; }
-    if(p&&$('#mpN').value.trim()&&S.db){ try{ await S.db.collection('places').add({name:$('#mpN').value.trim(),lat:p.lat,lng:p.lng,by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()}); toast('حُفظ المكان'); }catch(e){} }
+    if(p&&$('#mpN').value.trim()&&S.db){ try{ await S.db.collection('places').add({name:$('#mpN').value.trim(),lat:p.lat,lng:p.lng,by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); toast('حُفظ المكان'); }catch(e){} }
     const s=[...S.surveys.values()].find(x=>x.meter===$('#mpQ').value.trim());
     const ll=p||(r?.lat?{lat:r.lat,lng:r.lng}:null)||(s?.lat?{lat:s.lat,lng:s.lng}:null);
     if(!ll){ toast($('#mpC').value.includes('goo.gl')?'الرابط المختصر لا يحوي الإحداثيات، انسخ الأرقام نفسها':'لم أتعرف على الموقع'); return; } closeSheet(); setMyPos(ll,p?'ملصق':'عند عداد'); };
@@ -1665,8 +1665,13 @@ $('#nearBtn').onclick=()=>{ if(S.nearOn&&S.myPos){ S.nearOn=false; renderNear();
 const ROLES={cs:{t:'موظف خدمات العملاء',sec:['cs']},sup_cs:{t:'مشرف خدمات العملاء',sec:['cs'],sup:true},op:{t:'فني تشغيل وصيانة',sec:['op']},sup_op:{t:'مشرف التشغيل والصيانة',sec:['op'],sup:true}};
 Object.assign(S,{staff:[],emp:null,isAdmin:false,staffLoaded:false});
 const staffById=id=>S.staff.find(x=>x.id===id);
-function who(rec){ const e=rec?.emp&&staffById(rec.emp); return e?`<span>${esc(e.name)}</span>`:`<span data-uid="${esc(rec?.by||'')}">${esc(S.names[rec?.by]||'—')}</span>`; }
-function whoTxt(rec){ const e=rec?.emp&&staffById(rec.emp); return e?e.name:(S.names[rec?.by]||''); }
+function myName(){ return S.emp?.name || (GH.me()&&staffById(GH.me())?.name) || (S.isAdmin?'المدير':''); }
+const staffByUid=uid=>uid?S.staff.find(x=>x.uid===uid):undefined;
+function keyOf(sv){ if(sv.emp) return 'e:'+sv.emp; const st=staffByUid(sv.by); return st?'e:'+st.id:(sv.by||''); }
+function achCats(key){ const o={}; for(const sv of S.surveys.values()){ const k=keyOf(sv); if(k!==key) continue; const c=catOf(sv); o[c]=(o[c]||0)+1; } return o; }
+function who(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by); return e?`<span>${esc(e.name)}</span>`:`<span data-uid="${esc(rec?.by||'')}">${esc(S.names[rec?.by]||rec?.byName||'—')}</span>`; }
+function whoTxt(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by); return e?e.name:(S.names[rec?.by]||rec?.byName||(S.isAdmin&&rec?.by&&rec.by===S.me?'(—)':'')); }
+function uidName(uid){ const st=staffByUid(uid); if(st) return st.name; if(S.names[uid]) return S.names[uid]; if(S.isAdmin&&uid&&uid===S.me) return '(—)'; for(const sv of S.surveys.values()){ if(sv.by===uid&&sv.byName) return sv.byName; } return ''; }
 function canSec(sec){ return S.isAdmin||!!(S.emp&&ROLES[S.emp.role]?.sec.includes(sec)); }
 function isSup(){ return S.isAdmin||!!ROLES[S.emp?.role]?.sup; }
 const PERMS=[['visit','تسجيل الزيارات والقراءات'],['ops','عمليات المحابس والبلاغات'],['export','تصدير القوائم والتقارير']];
@@ -1677,7 +1682,7 @@ function applyRole(){
   $('#sec-cs').hidden=!canSec('cs'); $('#sec-op').hidden=!canSec('op');
   $('.topbar .seg').hidden=!(canSec('cs')&&canSec('op'));
   if(!canSec(S.section)) setSection(canSec('cs')?'cs':'op');
-  const b=$('#meBtn'); const nm=S.isAdmin&&!S.emp?'المدير':(S.emp?.name||'');
+  const b=$('#meBtn'); const nm=S.isAdmin&&!S.emp?'(—)':(S.emp?.name||'');
   $('#setBtn').hidden=!(S.isAdmin||S.emp); b.hidden=!(S.isAdmin||S.emp); b.textContent=nm?nm.trim().split(/\s+/).map(w=>w[0]).slice(0,2).join(''):'؟'; b.title=nm;
   if(S.view==='home') renderHome(); if(S.view==='dash') renderDash(); if(S.view==='ohome') renderOHome();
 }
@@ -1702,7 +1707,7 @@ function onStaff(){
 }
 function openMe(){
   const e=S.emp, canManage=S.isAdmin||isSup();
-  let body=`<div class="card" style="padding:12px"><b>${esc(e?e.name:'المدير')}</b><div class="small muted">${e?ROLES[e.role]?.t:'صلاحيات كاملة · إدارة الموظفين'}</div></div>`;
+  let body=`<div class="card" style="padding:12px"><b>${esc(e?e.name:'(—)')}</b><div class="small muted">${e?ROLES[e.role]?.t:'صلاحيات كاملة · إدارة الموظفين'}</div></div>`;
   if(canManage){
     const list=[...S.staff].sort((a,b)=>(a.active===false)-(b.active===false)||String(a.name).localeCompare(b.name,'ar'));
     body+=`<h3 style="margin:0">الموظفون (${S.staff.filter(x=>x.active!==false).length} نشط)</h3>
