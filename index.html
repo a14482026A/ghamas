@@ -521,12 +521,13 @@ function renderOps(){
     <span class="k"><span class="dot" style="background:#16a34a"></span><span class="num">${v}</span> محبس</span>
     <span class="k"><span class="dot" style="background:#dc2626"></span><span class="num">${h}</span> حنفية</span></div>
   ${opsFind?`<div class="ops-find"><input id="opQ" list="opList" placeholder="رقم المحبس أو الحنفية، مثل GV150-17" dir="ltr" autocomplete="off"><datalist id="opList">${GEO.sym.map(p=>`<option value="${p.id}">`).join('')}</datalist><span class="small muted">خط 160 مم: ${lenKm(GEO.n160)} كم · خط 110 مم: ${lenKm(GEO.n110)} كم. مرسومة من المخططات المعتمدة، والدقة 5 إلى 15 م.</span></div>`:''}
-  ${sel&&!opsFind?`<div class="ops-sel">${sel.type==='valve'?'محبس':'حنفية حريق'} <span dir="ltr">${sel.id}</span>${sel.type==='valve'?` · ${VST[valveState(sel.id).st].t}`:''}${canW()?`<button class="ops-act" id="opAct">${sel.type==='valve'?'عملية':'صيانة'}</button>`:''}<a class="ops-go" href="https://www.google.com/maps/dir/?api=1&destination=${sel.ll[0]},${sel.ll[1]}&travelmode=driving" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 21 3l-8 18-2-8z"/></svg>اذهب</a><button id="opClear" aria-label="إلغاء التحديد">✕</button></div>`:''}`;
+  ${sel&&!opsFind?`<div class="ops-sel">${sel.type==='valve'?'محبس':'حنفية حريق'} <span dir="ltr">${sel.id}</span>${sel.type==='valve'?` · ${VST[valveState(sel.id).st].t}`:''}${S.opsUpd?.[sel.id]?.status?` · ${esc(S.opsUpd[sel.id].status)}`:''}${canW()?`<button class="ops-act" id="opAct">${sel.type==='valve'?'عملية':'صيانة'}</button><button class="ops-act" id="opUpd">تحديث</button>`:''}<a class="ops-go" href="https://www.google.com/maps/dir/?api=1&destination=${sel.ll[0]},${sel.ll[1]}&travelmode=driving" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 21 3l-8 18-2-8z"/></svg>اذهب</a><button id="opClear" aria-label="إلغاء التحديد">✕</button></div>`:''}`;
   $('#opOpen').onclick=()=>{ opsFind=!opsFind; renderOps(); if(opsFind) setTimeout(()=>$('#opQ')?.focus(),30); };
   const q=$('#opQ'); if(q){ const go=()=>{ const id=q.value.trim().toUpperCase(); const p=GEO.sym.find(x=>x.id===id); if(!p) return false; selectSym(p); return true; };
     q.oninput=()=>{ if(GEO.sym.some(x=>x.id===q.value.trim().toUpperCase())) go(); };
     q.onkeydown=e=>{ if(e.key==='Enter'){ if(!go()) toast('لم أجد هذا الرقم في المخطط'); } }; }
   $('#opAct')&&($('#opAct').onclick=()=>openValveOp({asset:opsSel}));
+  $('#opUpd')&&($('#opUpd').onclick=()=>openOpsUpdate(sel));
   $('#opClear')&&($('#opClear').onclick=()=>{ opsSel=null; if(opsRing){map.removeLayer(opsRing);opsRing=null;} GEO.sym.forEach(p=>symMk[p.id].closeTooltip()); renderOps(); });
 }
 function selectSym(p){
@@ -559,6 +560,11 @@ function openDetail({r,s}){
   add('اسم العميل', esc(r?.name||s?.custName));
   add('المخطط', (s?.sector||r?.sector)?'مخطط '+(s?.sector||r?.sector):'');
   if(r){ add('حالة النظام', esc(r.status)); add('خدمة المياه (ملف العملاء)', esc(r.sysStatus)); add('رقم القطعة', `<span class="num">${esc(r.parcel)}</span>`); add('نوع العقار (النظام)', esc(r.premise)); add('آخر فاتورة', esc(r.lastBill)); add('مفوتر', esc(r.billed)); add('آخر استهلاك', esc(r.lastUse)); add('تصنيف العميل', esc(r.cls)); add('الجوال', `<span class="num" style="user-select:all">${esc(r.mobile)}</span> ${telBtn(r.mobile)}`); add('ملاحظات القائمة', esc(r.notes).replace(/\n/g,'<br>')); }
+  add('الشبكة', esc(s?.network||r?.network));
+  const ST=(v,on,off)=>v?(v===on?`✅ ${esc(v)}`:`⚠️ ${esc(v)}`):'';
+  add('الملصق', ST(s?.sticker||r?.sticker, 'تم وضع الملصق', 'لم يتم وضع الملصق'));
+  add('حالة العداد', ST(s?.lockStatus||r?.lockStatus, 'تم القفل', 'متعدٍّ (تم فتح العداد)').replace('✅ تم القفل','🔒 تم القفل'));
+  add('اكتمال البيانات', ST(s?.dataDone, 'مكتملة', 'غير مكتملة'));
   if(s){ add('القراءة', `<span class="num">${esc(s.reading)}</span>`); add('القطر', esc(s.diameter)); add('حالة العداد', esc(s.meterStatus)); add('نوع العقار', esc(s.propType));
     add('المبنى / العنوان', esc(s.building)); if(s.mismatch) add('الاختلاف', esc(s.mismatchNote||'نعم')); add('ملاحظات', esc(s.notes));
     if(s.inBoundary===false) add('الموقع', '<b style="color:var(--c-bad)">خارج حدود المنطقة</b>');
@@ -570,11 +576,19 @@ function openDetail({r,s}){
   if(can){
     if(s) foot=`<button class="btn primary" id="dEdit">تعديل الزيارة</button>`;
     else foot=`<button class="btn primary" id="dSurvey">تسجيل الزيارة</button><button class="btn" id="dMissing">لم يُعثر عليه</button>`;
+    if(r) foot+=`<button class="btn" id="dUpd">تحديث</button>`;
+    if(r && S.isAdmin) foot+=`<button class="btn" id="dDel" style="color:var(--c-bad)">حذف</button>`;
   }
   openSheet(s?'سجل الزيارة':'عداد مسجل في القائمة', `<dl class="kv">${rows.join('')}</dl>${ph}`, (lat?`<a class="btn go" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 21 3l-8 18-2-8z"/></svg>اذهب</a>`:'')+foot+(lat?`<button class="btn" id="dFly">على الخريطة</button>`:''));
   $('#dFly')&&($('#dFly').onclick=()=>{closeSheet(); showView('map'); map.flyTo([lat,lng],18);});
   $('#dEdit')&&($('#dEdit').onclick=()=>openForm({s}));
   $('#dSurvey')&&($('#dSurvey').onclick=()=>openForm({r}));
+  $('#dUpd')&&($('#dUpd').onclick=()=>openForm(s?{s}:{r}));
+  $('#dDel')&&($('#dDel').onclick=async()=>{
+    if(!window.confirm(`حذف العميل «${r.name||r.account||r.meter}» نهائياً من قاعدة البيانات؟ لا يمكن التراجع.`)) return;
+    try{ await S.db.collection('registry').doc(r.id).delete(); closeSheet(); toast('تم حذف العميل'); }
+    catch(err){ toast('تعذّر الحذف: '+(err.message||err)); }
+  });
   $('#dMissing')&&($('#dMissing').onclick=()=>openForm({r,kind:'missing'}));
   resolveNames([s?.by].filter(Boolean));
 }
@@ -586,6 +600,9 @@ function openForm({r,s,kind}){
   if(!r && ex?.regId) r=S.registry.get(ex.regId);
   const F = ex || {kind:kind||'meter', regId:r?.id||null, meter:r?.meter||'', account:r?.account||'', lat:r?.lat||null, lng:r?.lng||null, locSrc:r?.lat?'من القائمة':''};
   if(kind) F.kind=kind;
+  if(!F.network && r?.network) F.network=r.network;
+  if(!F.sticker && r?.sticker) F.sticker=r.sticker;
+  if(!F.lockStatus && r?.lockStatus) F.lockStatus=r.lockStatus;
   const body = `
   <div class="fld"><span class="lbl">نوع السجل</span>${opts('kind_lbl',['عداد','توصيل بدون عداد'].concat(F.regId?['مسجل ولم يُعثر عليه']:[]), F.kind==='nometer'?'توصيل بدون عداد':F.kind==='missing'?'مسجل ولم يُعثر عليه':'عداد')}</div>
   <div class="fld" id="fMeterWrap"><label for="fMeter">رقم العداد (من جسم العداد)</label><input id="fMeter" type="text" inputmode="numeric" dir="ltr" value="${esc(F.meter)}" placeholder="مثال: 85290894"></div>
@@ -598,6 +615,10 @@ function openForm({r,s,kind}){
   <div class="fld" id="fStWrap"><span class="lbl">حالة العداد</span>${opts('meterStatus',METER_ST,F.meterStatus||'')}</div>
   </div>
   <div class="fld"><span class="lbl">نوع العقار</span>${opts('propType',PROP,F.propType||'')}</div>
+  <div class="fld"><span class="lbl">الشبكة</span>${opts('network',['شبكة قديمة','شبكة جديدة'],F.network||'')}</div>
+  <div class="fld"><span class="lbl">الملصق</span>${opts('sticker',['تم وضع الملصق','لم يتم وضع الملصق'],F.sticker||'')}</div>
+  <div class="fld"><span class="lbl">حالة العداد</span>${opts('lockStatus',['تم القفل','متعدٍّ (تم فتح العداد)'],F.lockStatus||'')}</div>
+  <div class="fld"><span class="lbl">اكتمال بيانات العميل</span>${opts('dataDone',['مكتملة','غير مكتملة'],F.dataDone||'')}</div>
   <div class="fld"><label for="fBuilding">رقم المبنى / العنوان الوطني</label><input id="fBuilding" type="text" value="${esc(F.building||'')}"></div>
   <div class="grid2" id="fNewWrap">
     <div class="fld"><label for="fAccount">رقم الحساب (إن وُجد)</label><input id="fAccount" type="text" inputmode="numeric" dir="ltr" value="${esc(F.account||'')}"></div>
@@ -667,7 +688,7 @@ function openForm({r,s,kind}){
     const doc={ kind:state.kind, regId:state.regId||null, meter:state.kind==='nometer'?'':meter,
       account:r?r.account:$('#fAccount').value.trim(), custName:r?'':$('#fCust').value.trim(),
       reading:state.kind==='meter'?$('#fReading').value.trim():'', diameter:state.kind==='meter'?$('#fDiam').value:'',
-      meterStatus:state.kind==='meter'?(state.meterStatus||''):'', propType:state.propType||'', building:$('#fBuilding').value.trim(),
+      meterStatus:state.kind==='meter'?(state.meterStatus||''):'', propType:state.propType||'', network:state.network||'', sticker:state.sticker||'', lockStatus:state.lockStatus||'', dataDone:state.dataDone||'', building:$('#fBuilding').value.trim(),
       mismatch:!!(r&&state.kind==='meter'&&$('#fMismatch').checked), mismatchNote:(r&&$('#fMismatch').checked)?$('#fMisNote').value.trim():'',
       lat:state.lat||null, lng:state.lng||null, sector:state.sector||r?.sector||null, inBoundary:state.lat?!!state.inBoundary:true,
       photoMeter:state.photoMeter||'', photoProperty:state.photoProperty||'', notes:$('#fNotes').value.trim(),
@@ -695,16 +716,29 @@ function renderList(){
   if(S.listF==='near'&&!S.myPos) S.listF='all';
   let rows=all.filter(x=> S.listF==='all' || ((S.listF==='pend'||S.listF==='near')&&x.cat==='pend') || (S.listF==='done'&&x.cat!=='pend') || (S.listF==='new'&&x.cat==='new') || (S.listF==='issues'&&!['ok','pend'].includes(x.cat)));
   if(S.listSec) rows=rows.filter(x=>String(x.sector)===S.listSec);
+  S.listDF=S.listDF||new Set();
+  const DF={
+    done:x=>(x.s?.dataDone||x.r?.dataDone)==='مكتملة',
+    notdone:x=>(x.s?.dataDone||x.r?.dataDone)!=='مكتملة',
+    meterNotdone:x=>!!x.meter && (x.s?.dataDone||x.r?.dataDone)!=='مكتملة',
+    geo:x=>!!((x.s?.lat||x.r?.lat)&&(x.s?.lng||x.r?.lng)),
+    nameMob:x=>!!((x.r?.name||x.s?.custName)&&x.r?.mobile),
+    netNew:x=>(x.s?.network||x.r?.network)==='شبكة جديدة',
+    netOld:x=>(x.s?.network||x.r?.network)==='شبكة قديمة'
+  };
+  for(const k of S.listDF) rows=rows.filter(DF[k]);
   const q=S.listQ.trim(); if(q) rows=rows.filter(x=>(x.meter||'').includes(q)||(x.name||'').includes(q)||(x.r?.account||x.s?.account||'').includes(q));
   rows.sort((a,b)=>(a.sector||99)-(b.sector||99)||String(a.meter).localeCompare(String(b.meter)));
   if(S.listF==='near') rows.sort((a,b)=>(myDist(rowLL(a))??1e9)-(myDist(rowLL(b))??1e9));
   w.innerHTML=`<div class="search"><input id="lq" type="search" placeholder="ابحث برقم العداد أو الحساب أو الاسم" value="${esc(S.listQ)}"><select id="ls" aria-label="المخطط"><option value="">كل المخططات</option>${GEO.sectors.map(s=>`<option value="${s.n}" ${S.listSec==s.n?'selected':''}>مخطط ${s.n}</option>`).join('')}</select></div>
   <div class="filters">${F.map(([k,t])=>`<button class="chip" data-f="${k}" aria-pressed="${S.listF===k}">${t}</button>`).join('')}</div>
+  <div class="filters">${[['done','مكتملة البيانات'],['notdone','غير مكتملة البيانات'],['meterNotdone','العدادات غير المكتملة'],['geo','لها إحداثيات'],['nameMob','لها اسم ورقم جوال'],['netNew','الشبكة الجديدة'],['netOld','الشبكة القديمة']].map(([k,t])=>`<button class="chip" data-df="${k}" aria-pressed="${S.listDF.has(k)}">${t}</button>`).join('')}</div>
   <div class="small muted">${rows.length} من ${all.length}</div>
   <div class="list">${rows.length?rows.map((x,i)=>{const C=x.cat==='pend'?PEND:CATS[x.cat];return `<button class="item" data-i="${i}"><span class="dot ${x.cat==='pend'?'hollow':''}" style="background:var(${C.c})"></span><span class="main"><b>${esc(x.meter)}</b><span>${esc(x.name||'—')} · مخطط ${x.sector||'—'}${S.myPos&&rowLL(x)?' · <b style="color:#2563eb">'+fmtDist(myDist(rowLL(x)))+'</b>':''}</span></span><span class="pill ${x.cat==='pend'?'pend':''}" style="${x.cat==='pend'?'':`background:var(${C.c})`}">${C.t}</span></button>`;}).join(''):`<div class="empty">${S.loaded.r?'لا توجد نتائج مطابقة.':'جارٍ تحميل العدادات…'}</div>`}</div>`;
   $('#lq').oninput=e=>{S.listQ=e.target.value; clearTimeout(renderList._t); renderList._t=setTimeout(()=>{renderList(); const el=$('#lq'); el.focus(); el.setSelectionRange(el.value.length,el.value.length);},250);};
   $('#ls').onchange=e=>{S.listSec=e.target.value; renderList();};
-  w.querySelectorAll('.filters .chip').forEach(b=>b.onclick=()=>{S.listF=b.dataset.f; renderList();});
+  w.querySelectorAll('.filters .chip[data-f]').forEach(b=>b.onclick=()=>{S.listF=b.dataset.f; renderList();});
+  w.querySelectorAll('.filters .chip[data-df]').forEach(b=>b.onclick=()=>{const k=b.dataset.df; S.listDF.has(k)?S.listDF.delete(k):S.listDF.add(k); if(k==='done') S.listDF.delete('notdone'); if(k==='notdone') S.listDF.delete('done'); if(k==='netNew') S.listDF.delete('netOld'); if(k==='netOld') S.listDF.delete('netNew'); renderList();});
   w.querySelectorAll('.item').forEach(b=>b.onclick=()=>{const x=rows[+b.dataset.i]; x.s?openDetail({s:x.s}):openDetail({r:x.r});});
 }
 
@@ -818,6 +852,73 @@ async function importFile(e){
     out.innerHTML=`وجدت <b class="num">${picked.length}</b> عداداً داخل حدود الغماس من أصل ${rows.length}، منها <b class="num">${fresh}</b> جديد. <button class="btn primary" id="impGo" style="margin-top:8px">رفعها إلى القائمة</button>`;
     $('#impGo').onclick=async()=>{ let ok=0; $('#impGo').disabled=true; for(const p of picked){ try{ await S.db.collection('registry').doc(p.id).set({...p.d,id:p.id}); ok++; out.firstChild.textContent=`جارٍ الرفع ${ok}/${picked.length}…`; }catch(err){} } out.textContent=`تم رفع ${ok} عداد.`; };
   }catch(err){ out.textContent='تعذّرت قراءة الملف.'; }
+}
+
+/* ---------- استيراد حالات الميدان (متعدّين / ملصقات) ---------- */
+function pickStatusFile(kind){ const i=document.createElement('input'); i.type='file'; i.accept='.xlsx,.xls,.csv'; i.onchange=e=>importStatusFile(e,kind); i.click(); }
+async function importStatusFile(e,kind){
+  const f=e.target.files[0]; if(!f) return; toast('جارٍ القراءة…');
+  try{ await loadXLSX(); const wb=XLSX.read(await f.arrayBuffer());
+    let rows=[]; for(const n of wb.SheetNames){ const r=XLSX.utils.sheet_to_json(wb.Sheets[n],{defval:''}); if(r.length && ('رقم العداد' in r[0])){ rows=r; break; } }
+    if(!rows.length){ toast('لم أجد ورقة فيها عمود «رقم العداد»'); return; }
+    const str=v=>String(v??'').trim().replace(/\.0$/,'');
+    const meters=new Set(rows.map(r=>str(r['رقم العداد'])).filter(Boolean));
+    const byMeter=new Map(); for(const r of S.registry.values()){ if(!r.meter) continue; const k=String(r.meter); if(!byMeter.has(k)) byMeter.set(k,[]); byMeter.get(k).push(r.id); }
+    const ids=[...new Set([...meters].flatMap(m=>byMeter.get(m)||[]))];
+    const missing=[...meters].filter(m=>!byMeter.has(m)).length;
+    if(!ids.length){ toast('لم يُطابَق أي عداد مع القائمة'); return; }
+    const patch = kind==='lock' ? {lockStatus:'متعدٍّ (تم فتح العداد)'} : {sticker:'تم وضع الملصق'};
+    const label = kind==='lock' ? 'متعدٍّ' : 'تم وضع ملصق';
+    if(!window.confirm(`سيُعلَّم ${ids.length} سجلاً بأنه «${label}».${missing?` ولم يُطابَق ${missing} رقم عداد مع القائمة.`:''} متابعة؟`)) return;
+    let ok=0; for(let i=0;i<ids.length;i+=400){ const b=S.db.batch(); const part=ids.slice(i,i+400); part.forEach(id=>b.update(S.db.collection('registry').doc(id),patch)); await b.commit(); ok+=part.length; }
+    toast(`تم تحديث ${ok} سجلاً`);
+  }catch(err){ toast('تعذّر تنفيذ الاستيراد: '+(err.message||err)); }
+}
+
+/* ---------- تحديث البيانات من ملف النظام الآخر (مطابقة ثم مراجعة ثم تطبيق) ---------- */
+const UPD_FIELDS=[['mobile','رقم الجوال'],['name','اسم العميل'],['status','الحالة'],['billed','مفوتر'],['lastUse','اخر استهلاك'],['center','المركز'],['cls','تصنيف العميل'],['notes','ملاحظات'],['newMeter','الساعة الجديدة'],['meter','رقم العداد'],['account','رقم الحساب']];
+function pickUpdateFile(){ const i=document.createElement('input'); i.type='file'; i.accept='.xlsx,.xls,.csv'; i.onchange=e=>previewUpdateFile(e); i.click(); }
+async function previewUpdateFile(e){
+  const f=e.target.files[0]; if(!f) return; toast('جارٍ قراءة الملف…');
+  try{ await loadXLSX(); const wb=XLSX.read(await f.arrayBuffer());
+    let rows=[]; for(const n of wb.SheetNames){ const r=XLSX.utils.sheet_to_json(wb.Sheets[n],{defval:''}); if(r.length && ('رقم الحساب' in r[0] || 'رقم العداد' in r[0])){ rows=r; break; } }
+    if(!rows.length){ toast('لم أجد ورقة فيها «رقم الحساب» أو «رقم العداد»'); return; }
+    const str=v=>String(v??'').trim().replace(/\.0$/,'');
+    const byAcc=new Map(), byMet=new Map();
+    for(const r of S.registry.values()){ if(r.account) byAcc.set(String(r.account), r); if(r.meter) byMet.set(String(r.meter), r); }
+    const ops=[]; let matched=0, fills=0, conflicts=0, added=0;
+    for(const row of rows){
+      const acc=str(row['رقم الحساب']), met=str(row['رقم العداد']);
+      if(!acc && !met) continue;
+      const r=(acc&&byAcc.get(acc))||(met&&byMet.get(met))||null;
+      if(r){
+        matched++; const patch={};
+        for(const [k,h] of UPD_FIELDS){ const v=str(row[h]); if(!v) continue; const cur=String(r[k]??'').trim(); if(!cur){ patch[k]=v; fills++; } else if(cur!==v) conflicts++; }
+        const p=parseCoords(row['الاحداثية']||row['الإحداثية']||row['الاحداثيات']);
+        if(p && !r.lat){ patch.lat=p.lat; patch.lng=p.lng; fills++; }
+        if(Object.keys(patch).length) ops.push({kind:'upd', id:r.id, patch});
+      } else {
+        added++; const id=(met?'m'+met.replace(/[^0-9A-Za-z]/g,''):'a'+acc.replace(/[^0-9A-Za-z]/g,''));
+        const d={}; for(const [k,h] of UPD_FIELDS){ const v=str(row[h]); if(v) d[k]=v; }
+        const p=parseCoords(row['الاحداثية']||row['الإحداثية']||row['الاحداثيات']); if(p){ d.lat=p.lat; d.lng=p.lng; }
+        ops.push({kind:'new', id, d});
+      }
+    }
+    if(!ops.length){ toast('لا توجد تغييرات للتطبيق'); return; }
+    const out=$('#impOut')||document.createElement('div');
+    openSheet('مراجعة التحديث', `<p>من أصل <b class="num">${rows.length}</b> صفاً:</p>
+      <ul><li>مطابق مع السجلات الحالية: <b class="num">${matched}</b></li>
+      <li>حقول فارغة سيتم ملؤها: <b class="num">${fills}</b></li>
+      <li>حقول مختلفة عن التطبيق (لن تُكتب فوقها): <b class="num">${conflicts}</b></li>
+      <li>صفوف جديدة غير موجودة في التطبيق (ستُضاف): <b class="num">${added}</b></li></ul>
+      <p class="small muted">الحقول المختلفة تُتجاهل، ولا تُكتب فوق البيانات الموجودة.</p>`,
+      `<button class="btn primary" id="updGo">تطبيق التحديث</button><button class="btn" id="updNo">إلغاء</button>`);
+    $('#updNo').onclick=closeSheet;
+    $('#updGo').onclick=async()=>{ $('#updGo').disabled=true; let n=0;
+      try{ for(let i=0;i<ops.length;i+=400){ const b=S.db.batch(); ops.slice(i,i+400).forEach(o=>{ const ref=S.db.collection('registry').doc(o.id); if(o.kind==='upd') b.update(ref,o.patch); else b.set(ref,{...o.d,id:o.id}); }); await b.commit(); n+=Math.min(400,ops.length-i); }
+        closeSheet(); toast(`تم تطبيق التحديث على ${n} سجلاً`); }
+      catch(err){ toast('تعذّر التطبيق: '+(err.message||err)); $('#updGo').disabled=false; } };
+  }catch(err){ toast('تعذّرت قراءة الملف'); }
 }
 
 /* ---------- notices ---------- */
@@ -939,6 +1040,19 @@ function renderOHome(){
 }
 
 /* ---- valve / hydrant operation ---- */
+const OPS_ST=['تعمل','تحتاج صيانة','معطلة','مغلقة'];
+function openOpsUpdate(p){
+  const u=S.opsUpd?.[p.id]||{}; let st=u.status||'';
+  const last=u.at?`<div class="small muted">آخر تحديث: ${fmtDate(u.at)}</div>`:'';
+  openSheet((p.type==='valve'?'محبس ':'حنفية حريق ')+p.id,`${last}
+    <div class="fld"><span class="lbl">الحالة</span><div class="opts" id="ouS">${OPS_ST.map(s=>`<button type="button" data-k="${s}" aria-pressed="${s===st}">${s}</button>`).join('')}</div></div>
+    <div class="fld"><label for="ouD">آخر صيانة</label><input id="ouD" type="date" value="${esc(u.lastMaint||'')}"></div>
+    <div class="fld"><label for="ouN">ملاحظات</label><textarea id="ouN">${esc(u.notes||'')}</textarea></div>`,
+    `<button class="btn primary" id="ouSave">حفظ</button><button class="btn" id="ouBack">رجوع</button>`);
+  $('#ouS').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#ouS').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false')); b.setAttribute('aria-pressed','true'); st=b.dataset.k; });
+  $('#ouBack').onclick=closeSheet;
+  $('#ouSave').onclick=async()=>{ try{ await S.db.collection('opsUpdates').doc(p.id).set({status:st,lastMaint:$('#ouD').value,notes:$('#ouN').value.trim(),by:S.me||'',emp:S.emp?.id||'',at:new Date().toISOString()},{merge:true}); closeSheet(); toast('تم الحفظ'); }catch(e){ toast('تعذّر الحفظ'); } };
+}
 function assetLabel(id){ const p=symById[id]; return p?(p.type==='valve'?'محبس ':'حنفية حريق ')+id:id; }
 function openValveOp({asset,woId,action,reason}){
   const st={asset:asset||'',action:action||'',reason:reason||'',pct:50,woId:woId||''};
@@ -1572,9 +1686,12 @@ function openMe(){
       <div class="list">${list.length?list.map(x=>`<button class="item" data-id="${esc(x.id)}"><span class="dot" style="background:var(${x.active===false?'--c-pend':ROLES[x.role]?.sup?'--accent':'--c-ok'})"></span><span class="main"><b>${esc(x.name)}</b><span>${ROLES[x.role]?.t||''}${x.username?' · '+esc(x.username):''}${x.active===false?' · موقوف':''}</span></span></button>`).join(''):'<div class="empty">لم تضف أي موظف بعد.</div>'}</div>
       ${S.isAdmin?'':'<p class="small muted" style="margin:0">يمكنك إضافة موظفين جدد. تعديل الموظفين الحاليين للمدير فقط.</p>'}`;
   }
-  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
+  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
   $('#stAdd')&&($('#stAdd').onclick=()=>openStaffForm());
   $('#admImp')&&($('#admImp').onclick=importInitial);
+  $('#admLock')&&($('#admLock').onclick=()=>pickStatusFile('lock'));
+  $('#admSticker')&&($('#admSticker').onclick=()=>pickStatusFile('sticker'));
+  $('#admUpd')&&($('#admUpd').onclick=()=>pickUpdateFile());
   $('#stOut').onclick=()=>GH.logout();
   if(S.isAdmin) $('.sheet').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>openStaffForm(b.dataset.id));
 }
@@ -1659,6 +1776,7 @@ function startData(db){
   sub('pumping','pump','at'); sub('quality','qual','at'); sub('complaints','compl','at');
   const mapSub=(col,key)=>db.collection(col).onSnapshot(snap=>{ S[key]=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()])); refreshOps(); refreshAll(); },()=>{});
   db.collection('places').onSnapshot(snap=>{ S.places=snap.docs.map(d=>({...d.data(),id:d.id})); },()=>{});
+  db.collection('opsUpdates').onSnapshot(snap=>{ S.opsUpd=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()])); renderOps(); },()=>{});
   mapSub('comm','comm'); mapSub('campaign','camp'); mapSub('pipes','pipes');
   db.collection('nrw').onSnapshot(snap=>{ S.nrw=snap.docs.map(d=>({...d.data(),id:d.id})); },()=>{});
   db.doc('settings/app').onSnapshot(d=>{ S.settings=d.exists?d.data():{}; if(S.view==='dash' && document.activeElement?.id!=='qrUrl'){ const i=$('#qrUrl'); if(i){ i.value=S.settings.appUrl||''; drawQR(); } } }, ()=>{});
