@@ -877,6 +877,21 @@ async function importStatusFile(e,kind){
 
 /* ---------- تحديث البيانات من ملف النظام الآخر (مطابقة ثم مراجعة ثم تطبيق) ---------- */
 const UPD_FIELDS=[['mobile','رقم الجوال'],['name','اسم العميل'],['status','الحالة'],['billed','مفوتر'],['lastUse','اخر استهلاك'],['center','المركز'],['cls','تصنيف العميل'],['notes','ملاحظات'],['newMeter','الساعة الجديدة'],['meter','رقم العداد'],['account','رقم الحساب']];
+const OUT_IDS=["a3434259646", "a8650887810", "a4616979128", "a3618712866", "a9648486580", "a2943129360", "a6031724216", "a7336685384", "a6974358162", "m88733095", "a2689453750", "a7433172577", "m90596681", "a1794953550", "m90598696", "a6103207642", "m90598706", "a0851745186", "a7986560259", "m90598843", "a1193869328", "a4751858314", "a4767930982", "a1584702962", "a7147501090", "a7145331144", "a5016374852", "a3880912042", "a7128616569", "a4190747154", "a4622765148", "a9057828761", "a9578329380", "a7262325222", "a4754744653", "a9867527424", "a2032531558", "a7080656216", "a4182231862", "a8931211754", "a0328813346", "a5330462501", "m90598827", "m90598831", "a0537642896", "a0206700602", "a0426948866", "a0581766176", "a0847241382", "a0900133410", "a1222122771", "a1583126136", "a1968027173", "a2157940610", "a2720167180", "a3108866811", "a3460497152", "a3910182341", "a3927488260", "a4343210765", "a5382847544", "a5460208030", "a6934528131", "a7412677147", "a8123620498", "a8377459717", "a8482391704", "a8870669002", "fخا70", "a0000614428", "a0439152350", "a0462302938", "a0694661036", "a0764651473", "a0977753258", "a1338595151", "a1441136267", "a1498442606", "a2186391736", "a2243657150", "a2314922764", "a2324426342", "a2389231474", "a2712841852", "a2852495336", "a2855599105", "a3089537538", "a3124919624", "a3348754055", "a3679630892", "a3760014568", "a3796879480", "a4045582994", "a4239965214", "a4281688648", "a4504390697", "a4968498462", "a5167637241", "a5514740225", "a5709813298", "a6193261114", "a6303294638", "a6393642874", "a6651101814", "a6970757690", "a7373432002", "a7682731524", "a7846377752", "a8006596248", "a8181082353", "a8470708024", "a8849493192", "a8919852140", "a9451039081", "a9767437747", "a9963454222", "fخا118", "fخا119", "fخا120", "fخا121", "fخا122", "fخا123", "fخا124", "fخا125", "fخا126", "fخا127", "fخا128", "fخا129", "fخا130", "fخا131", "fخا132", "fخا133", "fخا134", "fخا135", "fخا136", "fخا137", "fخا138", "fخا139", "fخا140", "fخا141", "fخا142", "fخا143", "fخا144", "fخا145", "fخا146", "fخا147", "fخا148", "fخا149"];
+async function admDelOutside(){
+  if(!S.isAdmin){ alert('هذا الإجراء للمدير فقط'); return; }
+  const ids=OUT_IDS.filter(id=>S.registry.has(id));
+  if(!ids.length){ alert('لا توجد سجلات خارج النطاق لحذفها'); return; }
+  if(!window.confirm(`سيتم حذف ${ids.length} سجلاً خارج النطاق نهائياً من قاعدة البيانات. هل أنت متأكد؟`)) return;
+  try{
+    for(let i=0;i<ids.length;i+=400){
+      const b=S.db.batch();
+      ids.slice(i,i+400).forEach(id=>b.delete(S.db.collection('registry').doc(id)));
+      await b.commit();
+    }
+    alert(`تم حذف ${ids.length} سجلاً`);
+  }catch(e){ alert('تعذر الحذف: '+(e.message||e)); }
+}
 function pickUpdateFile(){ const i=document.createElement('input'); i.type='file'; i.accept='.xlsx,.xls,.csv'; i.onchange=e=>previewUpdateFile(e); i.click(); }
 async function previewUpdateFile(e){
   const f=e.target.files[0]; if(!f) return; toast('جارٍ قراءة الملف…');
@@ -1686,12 +1701,13 @@ function openMe(){
       <div class="list">${list.length?list.map(x=>`<button class="item" data-id="${esc(x.id)}"><span class="dot" style="background:var(${x.active===false?'--c-pend':ROLES[x.role]?.sup?'--accent':'--c-ok'})"></span><span class="main"><b>${esc(x.name)}</b><span>${ROLES[x.role]?.t||''}${x.username?' · '+esc(x.username):''}${x.active===false?' · موقوف':''}</span></span></button>`).join(''):'<div class="empty">لم تضف أي موظف بعد.</div>'}</div>
       ${S.isAdmin?'':'<p class="small muted" style="margin:0">يمكنك إضافة موظفين جدد. تعديل الموظفين الحاليين للمدير فقط.</p>'}`;
   }
-  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
+  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
   $('#stAdd')&&($('#stAdd').onclick=()=>openStaffForm());
   $('#admImp')&&($('#admImp').onclick=importInitial);
   $('#admLock')&&($('#admLock').onclick=()=>pickStatusFile('lock'));
   $('#admSticker')&&($('#admSticker').onclick=()=>pickStatusFile('sticker'));
   $('#admUpd')&&($('#admUpd').onclick=()=>pickUpdateFile());
+  $('#admDelOut')&&($('#admDelOut').onclick=()=>admDelOutside());
   $('#stOut').onclick=()=>GH.logout();
   if(S.isAdmin) $('.sheet').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>openStaffForm(b.dataset.id));
 }
