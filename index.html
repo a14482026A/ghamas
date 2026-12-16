@@ -414,8 +414,11 @@ const symMk={};
 GEO.sym.forEach(p=>{ const m=L.circleMarker(p.ll,{radius:6,color:'#fff',weight:1.5,fillColor:p.type==='valve'?'#16a34a':'#dc2626',fillOpacity:1}).addTo(netLayer);
   m.bindTooltip(p.id,{direction:'top',className:'op-lbl'}); m.on('click',()=>{ if(S.mode==='op') selectSym(p); }); symMk[p.id]=m; });
 const ptLayer=L.layerGroup().addTo(map);
+const mpLayer=L.layerGroup().addTo(map);
+const MP_PIN=L.divIcon({className:'',iconSize:[24,32],iconAnchor:[12,32],html:'<svg width="24" height="32" viewBox="0 0 24 32"><path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20C24 5.4 18.6 0 12 0z" fill="#e11d48" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="#fff"/></svg>'});
 function renderMap(){
-  ptLayer.clearLayers(); if(S.mode!=='cs') return;
+  ptLayer.clearLayers(); mpLayer.clearLayers(); const pb=$('#mpAddPt'); if(pb) pb.hidden=S.mode!=='cs'; if(S.mode!=='cs') return;
+  for(const q of (S.mapPts||[])){ const mk=L.marker([q.lat,q.lng],{icon:MP_PIN}); mk.on('click',ev=>{ L.DomEvent.stopPropagation(ev); if(picking) return; openMapPoint(q); }); mk.bindTooltip(q.kind||'نقطة',{direction:'top'}); mk.addTo(mpLayer); }
   for(const p of allPoints()){
     if(!S.filters.has(p.cat)) continue;
     const col=css(p.cat==='pend'||p.cat==='pendc'?PEND.c:CATS[p.cat].c);
@@ -435,6 +438,30 @@ function renderLegend(){
 
 /* ---------- picking location ---------- */
 let picking=null;
+function openMapPoint(q){
+  const rows=[['النوع',esc(q.kind||'')],['الملاحظة',esc(q.note||'—')],['أضافها',esc(q.byName||'—')],['التاريخ',fmtDate(q.at)],['الإحداثيات',`<span class="num" dir="ltr">${q.lat}, ${q.lng}</span>`]];
+  openSheet('نقطة على الخريطة', `<dl class="kv">${rows.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`, S.isAdmin?'<button class="btn" id="mpDel" style="color:var(--c-bad)">حذف النقطة</button>':'');
+  $('#mpDel')&&($('#mpDel').onclick=async()=>{ if(!window.confirm('حذف هذه النقطة نهائياً؟')) return; try{ await S.db.collection('mapPoints').doc(q.id).delete(); closeSheet(); toast('تم حذف النقطة'); }catch(e){ toast('تعذّر الحذف: '+(e.message||e)); } });
+}
+function openMapPointForm(p){
+  let kind='';
+  openSheet('نقطة جديدة', `<p class="small muted" style="margin:0">الإحداثيات: <span class="num" dir="ltr">${p.lat}, ${p.lng}</span></p>
+    <div class="fld"><span class="lbl">النوع</span><div class="opts" id="mpKind">${['عقار بدون عداد','عقار بيانات ناقصة','ملاحظة'].map(k=>`<button type="button" data-k="${k}">${k}</button>`).join('')}</div></div>
+    <div class="fld"><label for="mpNote">ملاحظة</label><textarea id="mpNote" rows="3"></textarea></div>`,
+    `<button class="btn primary" id="mpSave">حفظ النقطة</button><button class="btn" id="mpCancel">إلغاء</button>`);
+  $('#mpKind').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#mpKind').querySelectorAll('button').forEach(y=>y.setAttribute('aria-pressed','false')); b.setAttribute('aria-pressed','true'); kind=b.dataset.k; });
+  $('#mpCancel').onclick=closeSheet;
+  $('#mpSave').onclick=async()=>{ if(!kind){ toast('اختر نوع النقطة'); return; }
+    try{ await S.db.collection('mapPoints').add({lat:p.lat,lng:p.lng,kind,note:$('#mpNote').value.trim(),by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); closeSheet(); toast('تم حفظ النقطة'); }
+    catch(e){ toast('تعذّر الحفظ: '+(e.message||e)); } };
+}
+function initMapPointButton(){
+  const b=document.createElement('button'); b.className='btn primary'; b.id='mpAddPt'; b.textContent='+ نقطة'; b.style.cssText='position:absolute;top:10px;left:10px;z-index:1000';
+  map.getContainer().appendChild(b);
+  b.onclick=()=>{ if(!(S.isAdmin||S.emp)){ toast('هذا الإجراء للموظفين المسجّلين'); return; } startMapPick(p=>{ if(p) openMapPointForm(p); }); };
+}
+initMapPointButton();
+
 function startMapPick(cb){ picking=cb; $('#sheetRoot').hidden=true; $('#pickBanner').hidden=false; map.getContainer().classList.add('leaflet-crosshair'); showView(S.section==='op'?'omap':'map'); }
 /* location pick: open Google Maps to drop a pin, then paste the copied coordinates back */
 function startPick(cb){
@@ -560,6 +587,7 @@ function openDetail({r,s}){
   add('اسم العميل', esc(r?.name||s?.custName));
   add('المخطط', (s?.sector||r?.sector)?'مخطط '+(s?.sector||r?.sector):'');
   if(r){ add('حالة النظام', esc(r.status)); add('خدمة المياه (ملف العملاء)', esc(r.sysStatus)); add('رقم القطعة', `<span class="num">${esc(r.parcel)}</span>`); add('نوع العقار (النظام)', esc(r.premise)); add('آخر فاتورة', esc(r.lastBill)); add('مفوتر', esc(r.billed)); add('آخر استهلاك', esc(r.lastUse)); add('تصنيف العميل', esc(r.cls)); add('الجوال', `<span class="num" style="user-select:all">${esc(r.mobile)}</span> ${telBtn(r.mobile)}`); add('ملاحظات القائمة', esc(r.notes).replace(/\n/g,'<br>')); }
+  add('مصدر التغذية (التفريعة)', esc(s?.feed||r?.feed));
   add('الشبكة', esc(s?.network||r?.network));
   const ST=(v,on,off)=>v?(v===on?`✅ ${esc(v)}`:`⚠️ ${esc(v)}`):'';
   add('الملصق', ST(s?.sticker||r?.sticker, 'تم وضع الملصق', 'لم يتم وضع الملصق'));
@@ -607,6 +635,7 @@ function openForm({r,s,kind}){
   const F = ex || {kind:kind||'meter', regId:r?.id||null, meter:r?.meter||'', account:r?.account||'', lat:r?.lat||null, lng:r?.lng||null, locSrc:r?.lat?'من القائمة':''};
   if(kind) F.kind=kind;
   if(!F.network && r?.network) F.network=r.network;
+  if(!F.feed && r?.feed) F.feed=r.feed;
   if(!F.sticker && r?.sticker) F.sticker=r.sticker;
   if(!F.lockStatus && r?.lockStatus) F.lockStatus=r.lockStatus;
   const body = `
@@ -621,7 +650,8 @@ function openForm({r,s,kind}){
   <div class="fld" id="fStWrap"><span class="lbl">حالة العداد</span>${opts('meterStatus',METER_ST,F.meterStatus||'')}</div>
   </div>
   <div class="fld"><span class="lbl">نوع العقار</span>${opts('propType',PROP,F.propType||'')}</div>
-  <div class="fld"><span class="lbl">الشبكة</span>${opts('network',['شبكة قديمة','شبكة جديدة'],F.network||'')}</div>
+  <div class="fld"><span class="lbl">مصدر التغذية (التفريعة)</span>${opts('feed',['بئر','محطة'],F.feed||'')}</div>
+  <div class="fld"><span class="lbl">الشبكة</span>${opts('network',['شبكة قديمة','شبكة جديدة','لاتوجد لديه شبكة'],F.network||'')}</div>
   <div class="fld"><span class="lbl">الملصق</span>${opts('sticker',['تم وضع الملصق','لم يتم وضع الملصق'],F.sticker||'')}</div>
   <div class="fld"><span class="lbl">حالة العداد</span>${opts('lockStatus',['تم القفل','متعدٍّ (تم فتح العداد)'],F.lockStatus||'')}</div>
   <div class="fld"><span class="lbl">اكتمال بيانات العميل</span>${opts('dataDone',['مكتملة','غير مكتملة'],F.dataDone||'')}</div>
@@ -694,7 +724,7 @@ function openForm({r,s,kind}){
     const doc={ kind:state.kind, regId:state.regId||null, meter:state.kind==='nometer'?'':meter,
       account:r?r.account:$('#fAccount').value.trim(), custName:r?'':$('#fCust').value.trim(),
       reading:state.kind==='meter'?$('#fReading').value.trim():'', diameter:state.kind==='meter'?$('#fDiam').value:'',
-      meterStatus:state.kind==='meter'?(state.meterStatus||''):'', propType:state.propType||'', network:state.network||'', sticker:state.sticker||'', lockStatus:state.lockStatus||'', dataDone:state.dataDone||'', building:$('#fBuilding').value.trim(),
+      meterStatus:state.kind==='meter'?(state.meterStatus||''):'', propType:state.propType||'', network:state.network||'', feed:state.feed||'', sticker:state.sticker||'', lockStatus:state.lockStatus||'', dataDone:state.dataDone||'', building:$('#fBuilding').value.trim(),
       mismatch:!!(r&&state.kind==='meter'&&$('#fMismatch').checked), mismatchNote:(r&&$('#fMismatch').checked)?$('#fMisNote').value.trim():'',
       lat:state.lat||null, lng:state.lng||null, sector:state.sector||r?.sector||null, inBoundary:state.lat?!!state.inBoundary:true,
       photoMeter:state.photoMeter||'', photoProperty:state.photoProperty||'', notes:$('#fNotes').value.trim(),
@@ -730,7 +760,8 @@ function renderList(){
     geo:x=>!!((x.s?.lat||x.r?.lat)&&(x.s?.lng||x.r?.lng)),
     nameMob:x=>!!((x.r?.name||x.s?.custName)&&x.r?.mobile),
     netNew:x=>(x.s?.network||x.r?.network)==='شبكة جديدة',
-    netOld:x=>(x.s?.network||x.r?.network)==='شبكة قديمة'
+    netOld:x=>(x.s?.network||x.r?.network)==='شبكة قديمة',
+    noNet:x=>{ const n=x.s?.network||x.r?.network; if(n) return n==='لاتوجد لديه شبكة'; return ['غير موجود في النظام','بدون خدمة مياه'].includes(x.r?.sysStatus||x.r?.status); }
   };
   for(const k of S.listDF) rows=rows.filter(DF[k]);
   const q=S.listQ.trim(); if(q) rows=rows.filter(x=>(x.meter||'').includes(q)||(x.name||'').includes(q)||(x.r?.account||x.s?.account||'').includes(q));
@@ -738,13 +769,13 @@ function renderList(){
   if(S.listF==='near') rows.sort((a,b)=>(myDist(rowLL(a))??1e9)-(myDist(rowLL(b))??1e9));
   w.innerHTML=`<div class="search"><input id="lq" type="search" placeholder="ابحث برقم العداد أو الحساب أو الاسم" value="${esc(S.listQ)}"><select id="ls" aria-label="المخطط"><option value="">كل المخططات</option>${GEO.sectors.map(s=>`<option value="${s.n}" ${S.listSec==s.n?'selected':''}>مخطط ${s.n}</option>`).join('')}</select></div>
   <div class="filters">${F.map(([k,t])=>`<button class="chip" data-f="${k}" aria-pressed="${S.listF===k}">${t}</button>`).join('')}</div>
-  <div class="filters">${[['done','مكتملة البيانات'],['notdone','غير مكتملة البيانات'],['meterNotdone','العدادات غير المكتملة'],['geo','لها إحداثيات'],['nameMob','لها اسم ورقم جوال'],['netNew','الشبكة الجديدة'],['netOld','الشبكة القديمة']].map(([k,t])=>`<button class="chip" data-df="${k}" aria-pressed="${S.listDF.has(k)}">${t}</button>`).join('')}</div>
+  <div class="filters">${[['done','مكتملة البيانات'],['notdone','غير مكتملة البيانات'],['meterNotdone','العدادات غير المكتملة'],['geo','لها إحداثيات'],['nameMob','لها اسم ورقم جوال'],['netNew','الشبكة الجديدة'],['netOld','الشبكة القديمة'],['noNet','لاتوجد لديه شبكة']].map(([k,t])=>`<button class="chip" data-df="${k}" aria-pressed="${S.listDF.has(k)}">${t}</button>`).join('')}</div>
   <div class="small muted">${rows.length} من ${all.length}</div>
   <div class="list">${rows.length?rows.map((x,i)=>{const C=x.cat==='pend'?PEND:CATS[x.cat];return `<button class="item" data-i="${i}"><span class="dot ${x.cat==='pend'?'hollow':''}" style="background:var(${C.c})"></span><span class="main"><b>${esc(x.meter)}</b><span>${esc(x.name||'—')} · مخطط ${x.sector||'—'}${S.myPos&&rowLL(x)?' · <b style="color:#2563eb">'+fmtDist(myDist(rowLL(x)))+'</b>':''}</span></span><span class="pill ${x.cat==='pend'?'pend':''}" style="${x.cat==='pend'?'':`background:var(${C.c})`}">${C.t}</span></button>`;}).join(''):`<div class="empty">${S.loaded.r?'لا توجد نتائج مطابقة.':'جارٍ تحميل العدادات…'}</div>`}</div>`;
   $('#lq').oninput=e=>{S.listQ=e.target.value; clearTimeout(renderList._t); renderList._t=setTimeout(()=>{renderList(); const el=$('#lq'); el.focus(); el.setSelectionRange(el.value.length,el.value.length);},250);};
   $('#ls').onchange=e=>{S.listSec=e.target.value; renderList();};
   w.querySelectorAll('.filters .chip[data-f]').forEach(b=>b.onclick=()=>{S.listF=b.dataset.f; renderList();});
-  w.querySelectorAll('.filters .chip[data-df]').forEach(b=>b.onclick=()=>{const k=b.dataset.df; S.listDF.has(k)?S.listDF.delete(k):S.listDF.add(k); if(k==='done') S.listDF.delete('notdone'); if(k==='notdone') S.listDF.delete('done'); if(k==='netNew') S.listDF.delete('netOld'); if(k==='netOld') S.listDF.delete('netNew'); renderList();});
+  w.querySelectorAll('.filters .chip[data-df]').forEach(b=>b.onclick=()=>{const k=b.dataset.df; S.listDF.has(k)?S.listDF.delete(k):S.listDF.add(k); if(k==='done') S.listDF.delete('notdone'); if(k==='notdone') S.listDF.delete('done'); if(k==='netNew') S.listDF.delete('netOld'); if(k==='netOld') S.listDF.delete('netNew'); if(k==='noNet'){ S.listDF.delete('netNew'); S.listDF.delete('netOld'); } if(k==='netNew'||k==='netOld') S.listDF.delete('noNet'); renderList();});
   w.querySelectorAll('.item').forEach(b=>b.onclick=()=>{const x=rows[+b.dataset.i]; x.s?openDetail({s:x.s}):openDetail({r:x.r});});
 }
 
@@ -821,7 +852,7 @@ async function exportXlsx(){
     const gm=(a,b)=>a?`https://www.google.com/maps?q=${a},${b}`:'';
     const s1=[...S.surveys.values()].sort((a,b)=>(a.sector||99)-(b.sector||99)).map(s=>{const r=s.regId?S.registry.get(s.regId):null; const c=catOf(s); return {
       'التصنيف':CATS[c].t,'الإجراء المطلوب':CATS[c].act,'رقم العداد':s.meter,'رقم الحساب':s.account||r?.account||'','اسم العميل':r?.name||s.custName||'','المخطط':s.sector||'',
-      'القراءة الحالية':s.reading,'القطر':s.diameter,'حالة العداد':s.meterStatus,'نوع العقار':s.propType,'رقم المبنى / العنوان':s.building,
+      'القراءة الحالية':s.reading,'القطر':s.diameter,'حالة العداد':s.meterStatus,'نوع العقار':s.propType,'مصدر التغذية (التفريعة)':s.feed||'','الشبكة':s.network||'','رقم المبنى / العنوان':s.building,
       'بيانات مختلفة':s.mismatch?'نعم':'','ملاحظة الاختلاف':s.mismatchNote,'خط العرض':s.lat||'','خط الطول':s.lng||'','رابط قوقل ماب':gm(s.lat,s.lng),
       'داخل الحدود':s.inBoundary===false?'لا':'نعم','صورة العداد':s.photoMeter?'نعم':'','صورة العقار':s.photoProperty?'نعم':'','ملاحظات':s.notes,
       'سجّله':whoTxt(s)||'','تاريخ الزيارة':fmtDate(s.at),'آخر تعديل':s.editedAt?fmtDate(s.editedAt)+' '+((staffById(s.editedEmp)?.name)||S.names[s.editedBy]||''):''};});
@@ -1675,7 +1706,7 @@ function achCats(key){ const o={}; for(const sv of S.surveys.values()){ const k=
 function who(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by)||legacyStaff(rec); return e?`<span>${esc(e.name)}</span>`:`<span data-uid="${esc(rec?.by||'')}">${esc(S.names[rec?.by]||rec?.byName||(isLegacy(rec)?'Sulaiman':'')||'—')}</span>`; }
 function whoTxt(rec){ const e=(rec?.emp&&staffById(rec.emp))||staffByUid(rec?.by)||legacyStaff(rec); return e?e.name:(S.names[rec?.by]||rec?.byName||(isLegacy(rec)?'Sulaiman':'')||(S.isAdmin&&rec?.by&&rec.by===S.me?'Abdulsalam':'')); }
 function uidName(uid){ const st=staffByUid(uid); if(st) return st.name; if(S.names[uid]) return S.names[uid]; if(uid&&uid!==S.me&&[...S.surveys.values()].some(sv=>sv.by===uid&&!sv.emp&&!sv.byName)) return 'Sulaiman'; if(S.isAdmin&&uid&&uid===S.me) return 'Abdulsalam'; for(const sv of S.surveys.values()){ if(sv.by===uid&&sv.byName) return sv.byName; } return ''; }
-function canSec(sec){ return S.isAdmin||!!(S.emp&&ROLES[S.emp.role]?.sec.includes(sec)); }
+function canSec(sec){ return S.isAdmin||!!(S.emp&&(S.emp.both||ROLES[S.emp.role]?.sec.includes(sec))); }
 function isSup(){ return S.isAdmin||!!ROLES[S.emp?.role]?.sup; }
 const PERMS=[['visit','تسجيل الزيارات والقراءات'],['ops','عمليات المحابس والبلاغات'],['export','تصدير القوائم والتقارير']];
 function hasPerm(p){ if(S.isAdmin||isSup()) return true; if(!S.emp) return false; const ps=S.emp.perms||['visit','ops']; return ps.includes(p); }
@@ -1738,15 +1769,17 @@ function openStaffForm(id){
     <div class="fld"><span class="lbl">الدور</span><div class="opts" id="sfR">${Object.entries(ROLES).filter(([k])=>S.isAdmin||!ROLES[k].sup).map(([k,v])=>`<button type="button" data-k="${k}" aria-pressed="${k===role}">${v.t}</button>`).join('')}</div></div>
     <div class="fld" id="sfPW"><span class="lbl">الصلاحيات الميدانية للموظف</span>${PERMS.map(([k,t])=>`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="sfP" value="${k}" ${(x?.perms||['visit','ops']).includes(k)?'checked':''}> ${t}</label>`).join('')}</div>
     <p class="small muted" style="margin:0">الموظف يرى قسمه فقط. المشرف يرى قسمه مع المتابعة والتصدير والتقارير.</p>
+    ${S.isAdmin?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sfBoth" ${x?.both?'checked':''}> الاطلاع على خدمات العملاء والتشغيل معاً</label>`:''}
     ${x?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sfA" ${x.active===false?'':'checked'}> الحساب نشط</label><p class="small muted" style="margin:0">اسم المستخدم: ${esc(x.username||x.id)}. لتغيير كلمة المرور استخدم لوحة Firebase.</p>`:''}`,
-    `<button class="btn primary" id="sfSave">${x?'حفظ':'إضافة وإنشاء الحساب'}</button><button class="btn" id="sfBack">رجوع</button>`);
+    `<button class="btn primary" id="sfSave">${x?'حفظ':'إضافة وإنشاء الحساب'}</button>${x&&S.isAdmin?'<button class="btn" id="sfDel" style="color:var(--c-bad)">حذف الموظف</button>':''}<button class="btn" id="sfBack">رجوع</button>`);
   const syncPerms=()=>{ const w=$('#sfPW'); if(w) w.style.display=ROLES[role]?.sup?'none':''; };
   $('#sfR').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#sfR').querySelectorAll('button').forEach(y=>y.setAttribute('aria-pressed','false')); b.setAttribute('aria-pressed','true'); role=b.dataset.k; syncPerms(); });
   $('#sfBack').onclick=openMe;
+  $('#sfDel')&&($('#sfDel').onclick=async()=>{ if(!window.confirm(`حذف «${x.name}» من الموظفين نهائياً؟ لن يستطيع الدخول بعدها.`)) return; try{ await S.db.collection('staff').doc(x.id).delete(); toast('تم حذف الموظف'); openMe(); }catch(e){ toast('تعذّر الحذف: '+(e.message||e)); } });
   const permsNow=()=>ROLES[role]?.sup?PERMS.map(p=>p[0]):[...document.querySelectorAll('.sfP')].filter(c=>c.checked).map(c=>c.value);
   syncPerms();
   $('#sfSave').onclick=async()=>{ const name=$('#sfN').value.trim(); if(!name){ toast('اكتب الاسم'); return; }
-    const base={name,mobile:$('#sfM').value.trim(),role,perms:permsNow(),active:x?$('#sfA').checked:true,at:x?.at||new Date().toISOString()};
+    const base={name,mobile:$('#sfM').value.trim(),role,both:!!$('#sfBoth')?.checked,perms:permsNow(),active:x?$('#sfA').checked:true,at:x?.at||new Date().toISOString()};
     try{
       if(x){ await S.db.collection('staff').doc(x.id).set({...base,username:x.username||x.id}); toast('تم الحفظ'); openMe(); return; }
       const username=$('#sfU').value.trim().toLowerCase(), pw=$('#sfPw').value;
@@ -1810,6 +1843,7 @@ function startData(db){
   db.collection('places').onSnapshot(snap=>{ S.places=snap.docs.map(d=>({...d.data(),id:d.id})); },()=>{});
   db.collection('opsUpdates').onSnapshot(snap=>{ S.opsUpd=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()])); renderOps(); },()=>{});
   mapSub('comm','comm'); mapSub('campaign','camp'); mapSub('pipes','pipes');
+  db.collection('mapPoints').onSnapshot(snap=>{ S.mapPts=snap.docs.map(d=>({...d.data(),id:d.id})); renderMap(); },()=>{});
   db.collection('nrw').onSnapshot(snap=>{ S.nrw=snap.docs.map(d=>({...d.data(),id:d.id})); },()=>{});
   db.doc('settings/app').onSnapshot(d=>{ S.settings=d.exists?d.data():{}; if(S.view==='dash' && document.activeElement?.id!=='qrUrl'){ const i=$('#qrUrl'); if(i){ i.value=S.settings.appUrl||''; drawQR(); } } }, ()=>{});
 }
