@@ -417,8 +417,8 @@ const ptLayer=L.layerGroup().addTo(map);
 const mpLayer=L.layerGroup().addTo(map);
 const MP_PIN=L.divIcon({className:'',iconSize:[24,32],iconAnchor:[12,32],html:'<svg width="24" height="32" viewBox="0 0 24 32"><path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20C24 5.4 18.6 0 12 0z" fill="#e11d48" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="#fff"/></svg>'});
 function renderMap(){
-  ptLayer.clearLayers(); mpLayer.clearLayers(); const pb=$('#mpAddPt'); if(pb) pb.hidden=S.mode!=='cs'; if(S.mode!=='cs') return;
-  for(const q of (S.mapPts||[])){ const mk=L.marker([q.lat,q.lng],{icon:MP_PIN}); mk.on('click',ev=>{ L.DomEvent.stopPropagation(ev); if(picking) return; openMapPoint(q); }); mk.bindTooltip(q.kind||'نقطة',{direction:'top'}); mk.addTo(mpLayer); }
+  ptLayer.clearLayers(); mpLayer.clearLayers(); for(const q of (S.mapPts||[])){ const mk=L.marker([q.lat,q.lng],{icon:MP_PIN}); mk.on('click',ev=>{ L.DomEvent.stopPropagation(ev); if(picking) return; openMapPoint(q); }); mk.bindTooltip(q.kind||'نقطة',{direction:'top'}); mk.addTo(mpLayer); }
+  if(S.mode!=='cs') return;
   for(const p of allPoints()){
     if(!S.filters.has(p.cat)) continue;
     const col=css(p.cat==='pend'||p.cat==='pendc'?PEND.c:CATS[p.cat].c);
@@ -447,17 +447,28 @@ function openMapPointForm(p){
   let kind='';
   openSheet('نقطة جديدة', `<p class="small muted" style="margin:0">الإحداثيات: <span class="num" dir="ltr">${p.lat}, ${p.lng}</span></p>
     <div class="fld"><span class="lbl">النوع</span><div class="opts" id="mpKind">${['عقار بدون عداد','عقار بيانات ناقصة','ملاحظة'].map(k=>`<button type="button" data-k="${k}">${k}</button>`).join('')}</div></div>
-    <div class="fld"><label for="mpNote">ملاحظة</label><textarea id="mpNote" rows="3"></textarea></div>`,
+    <div class="fld"><label for="mpNote">ملاحظة</label><textarea id="mpNote" rows="3"></textarea></div>
+    <p class="small muted" style="margin:0">كل نقطة تُسجَّل عقاراً في القائمة برقم مسح عن بعد تلقائي، ويزيد بها العدد. الاسم والحساب والعداد اختيارية.</p>
+    <div class="fld"><label for="mpName">اسم المالك</label><input id="mpName" type="text"></div>
+    <div class="grid2"><div class="fld"><label for="mpAcc">رقم الحساب</label><input id="mpAcc" type="text" inputmode="numeric" dir="ltr"></div>
+    <div class="fld"><label for="mpMet">رقم العداد (إن وُجد)</label><input id="mpMet" type="text" inputmode="numeric" dir="ltr"></div></div>`,
     `<button class="btn primary" id="mpSave">حفظ النقطة</button><button class="btn" id="mpCancel">إلغاء</button>`);
   $('#mpKind').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#mpKind').querySelectorAll('button').forEach(y=>y.setAttribute('aria-pressed','false')); b.setAttribute('aria-pressed','true'); kind=b.dataset.k; });
   $('#mpCancel').onclick=closeSheet;
   $('#mpSave').onclick=async()=>{ if(!kind){ toast('اختر نوع النقطة'); return; }
-    try{ await S.db.collection('mapPoints').add({lat:p.lat,lng:p.lng,kind,note:$('#mpNote').value.trim(),by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); closeSheet(); toast('تم حفظ النقطة'); }
-    catch(e){ toast('تعذّر الحفظ: '+(e.message||e)); } };
+    const note=$('#mpNote').value.trim(), name=$('#mpName').value.trim(), acc=$('#mpAcc').value.trim(), met=$('#mpMet').value.trim();
+    const who={by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()};
+    try{
+      let no=0; for(const r of S.registry.values()) if(r.source==='مسح عن بعد' && +r.remoteNo>no) no=+r.remoteNo;
+      no+=1; const id='remote-'+Date.now();
+      await S.db.collection('registry').doc(id).set({id,name,account:acc||('مسح-'+no),meter:met,remoteNo:no,lat:p.lat,lng:p.lng,status:'مسح عن بعد - '+kind,sysStatus:'',source:'مسح عن بعد',notes:note,...who});
+      closeSheet(); toast('تم تسجيل العقار برقم مسح '+no); return;
+    } catch(e){ toast('تعذّر الحفظ: '+(e.message||e)); } };
 }
 function initMapPointButton(){
   const b=document.createElement('button'); b.className='btn primary'; b.id='mpAddPt'; b.textContent='+ نقطة'; b.style.cssText='position:absolute;top:10px;left:10px;z-index:1000';
   map.getContainer().appendChild(b);
+  L.DomEvent.disableClickPropagation(b);
   b.onclick=()=>{ if(!(S.isAdmin||S.emp)){ toast('هذا الإجراء للموظفين المسجّلين'); return; } startMapPick(p=>{ if(p) openMapPointForm(p); }); };
 }
 initMapPointButton();
@@ -515,7 +526,7 @@ function renderHome(){
   const tiles=[
     canW()?['add','تسجيل عداد','عداد مسجل أو جديد أو توصيل بدون عداد','primary']:null,
     ['map','خريطة العدادات','المخططات الفرعية والعدادات على الصورة الجوية'],
-    ['list','قائمة العدادات',`${st.reg} عداد في القائمة · ${st.cat.pend} لم يُزر`],
+    ['list','قائمة العدادات',`${st.reg} عقار في القائمة · ${st.cat.pend} لم يُزر`],
     ['dash','المتابعة والتصدير','التقدّم والتصنيفات وملف إكسل'],
     ['plug','حملة توصيل العملاء',`${campTargets().length} عقار بدون عداد أو خدمة`],
     ['msg','شكاوى العملاء',`${S.compl.filter(c=>c.status==='open').length} شكوى مفتوحة`],
@@ -523,7 +534,7 @@ function renderHome(){
     ['qr','باركود الزملاء','للدخول إلى التطبيق من الجوال'],
   ].filter(Boolean);
   $('#homeWrap').innerHTML=`<div class="home-hero"><h1>قسم خدمات العملاء</h1>
-    <div class="card"><div class="row" style="justify-content:space-between"><span><span class="num" style="font-size:22px;font-weight:700">${st.visited}</span> <span class="muted">من ${st.reg} عداد مسجل تمت زيارته</span></span><span class="num">${pct}%</span></div>
+    <div class="card"><div class="row" style="justify-content:space-between"><span><span class="num" style="font-size:22px;font-weight:700">${st.visited}</span> <span class="muted">من ${st.reg} عقار مسجل تمت زيارته</span></span><span class="num">${pct}%</span></div>
     <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
     <div class="small muted" style="margin-top:8px">${st.surveys} زيارة ميدانية · ${st.cat.new} عداد غير مسجل · 7 مخططات فرعية</div></div></div>
     <div class="tiles">${tiles.map(([k,b,s,cl])=>`<button class="tile ${cl||''}" data-k="${k}"><span class="ic">${IC[k]?svgI(k):svg(k)}</span><b>${b}</b><span>${s}</span></button>`).join('')}</div>`;
@@ -796,7 +807,7 @@ function renderDash(){
   const w=$('#dashWrap'); const st=stats(); const pct=st.reg?Math.round(st.visited/st.reg*100):0;
   w.innerHTML=`
   <div class="card"><h2>تقدّم الزيارات الميدانية</h2>
-    <div class="row" style="justify-content:space-between"><span><span class="num" style="font-size:22px;font-weight:700">${st.visited}</span> <span class="muted">من ${st.reg} عداد مسجل في القائمة</span></span><span class="num">${pct}%</span></div>
+    <div class="row" style="justify-content:space-between"><span><span class="num" style="font-size:22px;font-weight:700">${st.visited}</span> <span class="muted">من ${st.reg} عقار مسجل في القائمة</span></span><span class="num">${pct}%</span></div>
     <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
     <div class="grid2" style="margin-top:14px">
       <div class="stat"><span class="v">${st.surveys}</span><span class="l">زيارات ميدانية</span></div>
