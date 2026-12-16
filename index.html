@@ -181,8 +181,8 @@ td.n{font-family:var(--f-disp);font-variant-numeric:tabular-nums;text-align:cent
 .sheet-h b{flex:1;font:600 16px var(--f-disp)}
 .icon-btn{border:0;background:var(--surface-2);width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:18px}
 .sheet-b{overflow:auto;padding:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
-.sheet-f{padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:10px}
-.sheet-f .btn{flex:1}
+.sheet-f{padding:12px 16px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px}
+.sheet-f .btn{flex:1 1 calc(50% - 10px);min-width:0;white-space:normal;text-align:center}
 .fld{display:flex;flex-direction:column;gap:6px}
 .fld>label,.fld>.lbl{font-size:13px;font-weight:600;color:var(--muted)}
 .fld input[type=text],.fld input[type=number],.fld input[type=tel],.fld select,.fld textarea{padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);width:100%}
