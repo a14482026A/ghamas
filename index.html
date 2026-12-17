@@ -444,7 +444,7 @@ async function importCustFile(e){
 }
 function hoverHtml(p){
   const r=p.type==='reg'?p.r:(p.r||null), sv=p.type==='sur'?p.s:null;
-  const kind = p.type==='sur' ? CATS[catOf(p.s)].t : svcStatusOf(r||{});
+  const kind = p.type==='sur' ? (p.cat.startsWith('svc:') ? p.cat.slice(4) : CATS[p.cat].t) : svcStatusOf(r||{});
   const title = esc(r?.name || (r?.meter?'عداد':'توصيلة بدون عداد'));
   const mRaw = r?.meter || sv?.meter || '';
   const meter = hasRealMeter(mRaw) ? mRaw : '';
@@ -464,10 +464,12 @@ function hoverHtml(p){
   ].filter(([k,v])=>v!=='' && v!==undefined);
   return `<div class="hov-t">${title}</div><dl class="hov-dl">${rows.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 }
+/* حالة أي عقار مرتبط بسجل في القائمة تُحسب بالقاعدة نفسها (كل الأصناف)، ويبقى «موجود وغير مسجل» كما هو لأنه لا سجل له */
+function visitCat(c,r){ if(!r || c==='new') return c; return 'svc:'+svcStatusOf(r); }
 function allPoints(){
   const out=[];
   for(const r of S.registry.values()){ const s=surveyFor(r.id); if(!s && r.lat) out.push({type:'reg',r,cat:r.meter?'pend':'pendc',lat:r.lat,lng:r.lng}); }
-  for(const s of S.surveys.values()){ const r=s.regId?S.registry.get(s.regId):null; const lat=s.lat||r?.lat, lng=s.lng||r?.lng; if(lat) out.push({type:'sur',s,r,cat:catOf(s),lat,lng}); }
+  for(const s of S.surveys.values()){ const r=s.regId?S.registry.get(s.regId):null; const lat=s.lat||r?.lat, lng=s.lng||r?.lng; if(lat) out.push({type:'sur',s,r,cat:visitCat(catOf(s),r),lat,lng}); }
   return out;
 }
 function findReg(q){
@@ -506,9 +508,9 @@ function renderMap(){
   ptLayer.clearLayers(); mpLayer.clearLayers(); for(const q of (S.mapPts||[])){ const mk=L.marker([q.lat,q.lng],{icon:MP_PIN}); mk.on('click',ev=>{ L.DomEvent.stopPropagation(ev); if(picking) return; openMapPoint(q); }); mk.bindTooltip(q.kind||'نقطة',{direction:'top'}); mk.addTo(mpLayer); }
   if(S.mode!=='cs') return;
   for(const p of allPoints()){
-    const svcK=p.type==='reg'?svcStatusOf(p.r):null;
+    const svcK=p.type==='reg'?svcStatusOf(p.r):(p.cat.startsWith('svc:')?p.cat.slice(4):null);
     if(!S.filters.has(svcK?'svc:'+svcK:p.cat)) continue;
-    const svcC=p.type==='reg'?SVC_COL[svcK]:null;
+    const svcC=svcK?SVC_COL[svcK]:null;
     const col=svcC||css(p.cat==='pend'||p.cat==='pendc'?PEND.c:CATS[p.cat].c);
     const mk=L.circleMarker([p.lat,p.lng], svcC?{radius:7,color:svcC,weight:3,fillColor:'#ffffff',fillOpacity:.9}:p.cat==='pend'?{radius:7,color:col,weight:3,fillColor:'#ffffff',fillOpacity:.85}:p.cat==='pendc'?{radius:6,color:'#7c3aed',weight:2.5,dashArray:'3 3',fillColor:'#ede9fe',fillOpacity:.9}:{radius:8,color:'#ffffff',weight:2,fillColor:col,fillOpacity:1});
     mk.on('click',ev=>{ L.DomEvent.stopPropagation(ev); if(picking) return; p.type==='reg'?openDetail({r:p.r}):openDetail({s:p.s}); });
@@ -519,7 +521,7 @@ function renderMap(){
 function renderLegend(){
   const el=$('#legend'); if(S.mode!=='cs'){ el.innerHTML=''; return; }
   const counts={}; Object.keys(CATS).forEach(k=>counts[k]=0); const svcN={}; SVC_ORDER.forEach(l=>svcN[l]=0);
-  allPoints().forEach(p=>{ if(p.type==='reg') svcN[svcStatusOf(p.r)]++; else counts[p.cat]++; });
+  allPoints().forEach(p=>{ if(p.cat.startsWith('svc:')) svcN[p.cat.slice(4)]++; else if(p.type==='reg') svcN[svcStatusOf(p.r)]++; else counts[p.cat]++; });
   const svcChips=SVC_ORDER.map(l=>`<button class="chip" data-k="svc:${esc(l)}" aria-pressed="${S.filters.has('svc:'+l)}"><span class="dot hollow" style="border-color:${SVC_COL[l]}"></span>${esc(l)} <span class="num">${svcN[l]}</span></button>`);
   const visChips=Object.entries(CATS).filter(([k])=>counts[k]>0).map(([k,v])=>`<button class="chip" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span class="dot" style="background:var(${v.c})"></span>${v.t} <span class="num">${counts[k]}</span></button>`);
   el.innerHTML=svcChips.concat(visChips).join('');
@@ -962,7 +964,7 @@ async function exportXlsx(){
       'داخل الحدود':s.inBoundary===false?'لا':'نعم','صورة العداد':s.photoMeter?'نعم':'','صورة العقار':s.photoProperty?'نعم':'','ملاحظات':s.notes,
       'سجّله':whoTxt(s)||'','تاريخ الزيارة':fmtDate(s.at),'آخر تعديل':s.editedAt?fmtDate(s.editedAt)+' '+((staffById(s.editedEmp)?.name)||S.names[s.editedBy]||''):''};});
     const s2=[...S.registry.values()].sort((a,b)=>(a.sector||99)-(b.sector||99)).map(r=>{const s=surveyFor(r.id); return {
-      'نتيجة الزيارة':s?CATS[catOf(s)].t:PEND.t,'رقم العداد':r.meter,'رقم الحساب':r.account,'اسم العميل':r.name,'المخطط':r.sector,'حالة النظام':r.status,'خدمة المياه (ملف العملاء)':r.sysStatus||'','رقم القطعة':r.parcel||'','المصدر':r.source||'قائمة المراكز','مفوتر':r.billed,
+      'نتيجة الزيارة':s?((c=>c.startsWith('svc:')?c.slice(4):CATS[c].t)(visitCat(catOf(s),r))):PEND.t,'رقم العداد':r.meter,'رقم الحساب':r.account,'اسم العميل':r.name,'المخطط':r.sector,'حالة النظام':r.status,'خدمة المياه (ملف العملاء)':r.sysStatus||'','رقم القطعة':r.parcel||'','المصدر':r.source||'قائمة المراكز','مفوتر':r.billed,
       'آخر استهلاك':r.lastUse,'تصنيف العميل':r.cls,'الجوال':r.mobile,'خط العرض':r.lat,'خط الطول':r.lng,'رابط قوقل ماب':gm(r.lat,r.lng),'القراءة الميدانية':s?.reading||'','ملاحظات القائمة':r.notes,'ملاحظات الزيارة':s?.notes||''};});
     const st=stats(); const s3=[['التصنيف','العدد','الإجراء المطلوب']].concat(Object.entries(CATS).map(([k,v])=>[v.t,st.cat[k],v.act])).concat([[PEND.t,st.cat.pend,'زيارة ميدانية'],[],['المخطط','في القائمة','تمت زيارته','جديد غير مسجل','الإجمالي']])
       .concat(Object.entries(st.sec).map(([k,v])=>[k==='0'?'بدون موقع':'مخطط '+k,v.reg,v.visited,v.new,v.total]));
