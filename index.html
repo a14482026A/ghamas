@@ -234,7 +234,6 @@ td.n{font-family:var(--f-disp);font-variant-numeric:tabular-nums;text-align:cent
 <div id="app">
   <header class="topbar">
     <div class="brand"><b>متابعة مركز الغماس</b><button class="me-btn" id="meBtn" hidden aria-label="حسابي والموظفون"></button><button id="setBtn" hidden style="margin-inline-start:auto;border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer">الإعدادات</button><span id="sub">العدادات والتوصيلات والزيارات الميدانية</span></div>
-    <div class="seg" role="group" aria-label="القسم"><button id="sec-cs" aria-pressed="true">خدمات العملاء</button><button id="sec-op" aria-pressed="false">التشغيل والصيانة</button></div>
   </header>
   <div class="notice" id="notice" hidden></div>
   <main>
@@ -247,7 +246,6 @@ td.n{font-family:var(--f-disp);font-variant-numeric:tabular-nums;text-align:cent
     <button class="layer-btn" id="layerBtn" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l3-6 4 12 3-6h4"/></svg>شبكة التشغيل</button>
     <div class="banner" id="pickBanner" hidden>اضغط على موقع العداد في الخريطة <button id="pickCancel">إلغاء</button></div>
     <section class="view" id="v-home"><div class="panel-wrap" id="homeWrap"></div></section>
-    <section class="view" id="v-ohome" hidden><div class="panel-wrap" id="ohomeWrap"></div></section>
     <section class="view" id="v-work" hidden><div class="panel-wrap" id="workWrap"></div></section>
     <section class="view" id="v-shift" hidden><div class="panel-wrap" id="shiftWrap"></div></section>
     <section class="view" id="v-list" hidden><div class="panel-wrap" id="listWrap"></div></section>
@@ -526,19 +524,18 @@ function endPick(){ picking=null; $('#sheetRoot').hidden=false; $('#pickBanner')
 map.on('click',e=>{ if(!picking) return; const cb=picking; endPick(); cb({lat:+e.latlng.lat.toFixed(7),lng:+e.latlng.lng.toFixed(7)}); });
 $('#pickCancel').onclick=()=>{ const cb=picking; endPick(); cb&&cb(null); };
 
-$('#sec-cs').onclick=()=>setSection('cs'); $('#sec-op').onclick=()=>setSection('op');
 
 /* ---------- views & modes ---------- */
 function showView(v){
   S.view=v; if(v==='omap'&&S.mode!=='op') setMode('op'); if(v==='map'&&S.mode!=='cs') setMode('cs'); renderTabs();
-  ['home','list','dash','ohome','work','shift'].forEach(x=>$('#v-'+x).hidden=x!==v);
+  ['home','list','dash','work','shift'].forEach(x=>{ const el=$('#v-'+x); if(el) el.hidden=x!==v; });
   const onMap=v==='map'||v==='omap';
   $('#legend').hidden=v!=='map'; $('#layerBtn').hidden=true; $('#opsCard').hidden=v!=='omap';
   $('#fab').hidden=!((v==='map'||v==='list') && canW());
   $('#nearBtn').hidden=v!=='map'; if(typeof renderNear==='function') renderNear();
   if(onMap) setTimeout(()=>map.invalidateSize(),0);
   if(v==='home') renderHome(); if(v==='list') renderList(); if(v==='dash') renderDash();
-  if(v==='ohome') renderOHome(); if(v==='work') renderWork(); if(v==='shift') renderShift();
+  if(v==='work') renderWork(); if(v==='shift') renderShift();
 }
 function setMode(m){
   S.mode=m; $('#layerBtn').setAttribute('aria-pressed',m==='op');
@@ -1046,12 +1043,7 @@ function renderTabs(){
   $('#tabs').innerHTML=TABS[S.section].map(([v,t,ic])=>`<button data-v="${v}" aria-current="${S.view===v?'page':'false'}">${svgI(ic)}${t}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>showView(b.dataset.v));
 }
-function setSection(sec){
-  if(typeof canSec==='function'&&!canSec(sec)) return;
-  S.section=sec; $('#sec-cs').setAttribute('aria-pressed',sec==='cs'); $('#sec-op').setAttribute('aria-pressed',sec==='op');
-  $('#sub').textContent = sec==='op' ? 'شبكة المياه · المحابس والبلاغات والورديات' : 'العدادات والتوصيلات والزيارات الميدانية';
-  setMode(sec); showView(sec==='op'?'ohome':'home');
-}
+function setSection(sec){ S.section='cs'; if(sec==='op') setMode('op'); }
 
 const VALVE_ACT={open:'فتح كامل',close:'إغلاق',throttle:'تخفيف (فتح جزئي)',exercise:'تمرين وقائي',repair:'إصلاح المحبس',fault:'معطّل / لا يتحرك'};
 const HYD_ACT={inspect:'فحص',flush:'غسيل وتصريف',repair:'إصلاح',fault:'معطّلة'};
@@ -1120,7 +1112,7 @@ function renderOHome(){
     ['pipe','أصول الشبكة','الخطوط وأطوالها وأعطالها','','assets'],
     canExp()?['file','تقرير التشغيل','تصدير إكسل لكل السجلات','','xop']:null,
   ].filter(Boolean);
-  $('#ohomeWrap').innerHTML=`<div class="home-hero"><h1>قسم التشغيل والصيانة</h1>
+  $('#ohomeWrap').innerHTML=`<div class="home-hero"><h1>التشغيل</h1>
     <div class="grid2">
       <div class="stat"><span class="v">${closed}</span><span class="l"><span class="dot" style="background:#111827;border:2px solid #ef4444"></span>محابس مغلقة</span></div>
       <div class="stat"><span class="v">${thr}</span><span class="l"><span class="dot" style="background:#f59e0b"></span>محابس مخفّفة</span></div>
@@ -1665,7 +1657,7 @@ function openComplaints(){
 function openComplaint(id){
   const c=S.compl.find(x=>x.id===id); if(!c) return; const r=c.regId?S.registry.get(c.regId):null; const can=canW()&&c.status==='open';
   openSheet('شكوى: '+c.type,`<dl class="kv"><dt>العميل</dt><dd>${esc(r?.name||'غير مسجل')}</dd>${r?.mobile?`<dt>الجوال</dt><dd class="num" style="user-select:all">${esc(r.mobile)} ${telBtn(r.mobile)}</dd>`:''}<dt>المخطط</dt><dd>${c.sector||'—'}</dd><dt>التاريخ</dt><dd>${fmtDate(c.at)}</dd><dt>التفاصيل</dt><dd>${esc(c.notes||'—')}</dd>${c.woId?'<dt>بلاغ التشغيل</dt><dd>محوّل</dd>':''}</dl>`,
-    `${can&&c.type!=='ارتفاع فاتورة'?'<button class="btn primary" id="ckWo">تحويل لقسم التشغيل</button>':''}${can?'<button class="btn" id="ckClose">إغلاق الشكوى</button>':''}<a class="btn go" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}" target="_blank" rel="noopener">اذهب</a>`);
+    `${can?'<button class="btn" id="ckClose">إغلاق الشكوى</button>':''}<a class="btn go" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}" target="_blank" rel="noopener">اذهب</a>`);
   $('#ckClose')&&($('#ckClose').onclick=async()=>{ try{ await S.db.collection('complaints').doc(id).update({status:'closed',closedAt:new Date().toISOString(),closedBy:S.me||''}); closeSheet(); toast('أُغلقت الشكوى'); }catch(e){ toast('تعذّر التحديث'); } });
   $('#ckWo')&&($('#ckWo').onclick=async()=>{ try{ const ref=await S.db.collection('workOrders').add({type:C2W[c.type]||'أخرى',priority:'normal',status:'new',lat:c.lat,lng:c.lng,sector:c.sector,lossRate:0,desc:`محوّل من شكوى عميل: ${c.type}${c.notes?' — '+c.notes:''}`,photoBefore:'',photoAfter:'',by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString(),startedAt:'',startedBy:'',doneAt:'',doneBy:'',repairNotes:'',complaintId:id});
     await S.db.collection('complaints').doc(id).update({status:'converted',woId:ref.id}); closeSheet(); toast('حُوّلت إلى بلاغ تشغيل'); }catch(e){ toast('تعذّر التحويل'); } });
@@ -1761,7 +1753,7 @@ function afterVisit(doc){ if(doc.lat){ S.myPos={lat:doc.lat,lng:doc.lng,src:'آ�
 $('#nearBtn').onclick=()=>{ if(S.nearOn&&S.myPos){ S.nearOn=false; renderNear(); return; } S.nearOn=true; if(!S.myPos) askMyPos(); else renderNear(true); };
 
 /* ================= الموظفون والدخول ================= */
-const ROLES={cs:{t:'موظف ميداني',sec:['cs']},sup_cs:{t:'مشرف',sec:['cs'],sup:true},op:{t:'فني تشغيل وصيانة',sec:['op']},sup_op:{t:'مشرف التشغيل والصيانة',sec:['op'],sup:true}};
+const ROLES={cs:{t:'موظف ميداني',sec:['cs']},sup_cs:{t:'مشرف',sec:['cs'],sup:true},};
 Object.assign(S,{staff:[],emp:null,isAdmin:false,staffLoaded:false});
 const staffById=id=>S.staff.find(x=>x.id===id);
 function myName(){ return S.emp?.name || (GH.me()&&staffById(GH.me())?.name) || (S.isAdmin?'Abdulsalam':''); }
@@ -1781,11 +1773,9 @@ function hasPerm(p){ if(S.isAdmin||isSup()) return true; if(!S.emp) return false
 function canW(){ return S.canWrite!==false && hasPerm(S.section==='op'?'ops':'visit'); }
 function canExp(){ return isSup()||hasPerm('export'); }
 function applyRole(){
-  $('#sec-cs').hidden=!canSec('cs'); $('#sec-op').hidden=!canSec('op'); $('.topbar .seg').hidden=!(canSec('cs')&&canSec('op'));
-  if(!canSec(S.section)) setSection(canSec('cs')?'cs':'op');
   const b=$('#meBtn'); const nm=S.isAdmin&&!S.emp?'(—)':(S.emp?.name||'');
   $('#setBtn').hidden=!(S.isAdmin||S.emp); b.hidden=!(S.isAdmin||S.emp); b.textContent=nm?nm.trim().split(/\s+/).map(w=>w[0]).slice(0,2).join(''):'؟'; b.title=nm;
-  if(S.view==='home') renderHome(); if(S.view==='dash') renderDash(); if(S.view==='ohome') renderOHome();
+  if(S.view==='home') renderHome(); if(S.view==='dash') renderDash();
 }
 function showLock(mode){
   const L0=$('#lock'); L0.hidden=false;
@@ -1836,8 +1826,8 @@ function openStaffForm(id){
     ${fields}
     <div class="fld"><span class="lbl">الدور</span><div class="opts" id="sfR">${Object.entries(ROLES).filter(([k])=>['cs','sup_cs'].includes(k)&&(S.isAdmin||!ROLES[k].sup)).map(([k,v])=>`<button type="button" data-k="${k}" aria-pressed="${k===role}">${v.t}</button>`).join('')}</div></div>
     <div class="fld" id="sfPW"><span class="lbl">الصلاحيات الميدانية للموظف</span>${PERMS.map(([k,t])=>`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="sfP" value="${k}" ${(x?.perms||['visit','ops']).includes(k)?'checked':''}> ${t}</label>`).join('')}</div>
-    <p class="small muted" style="margin:0">الموظف يرى قسمه فقط. المشرف يرى قسمه مع المتابعة والتصدير والتقارير.</p>
-    ${S.isAdmin?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sfBoth" ${x?.both?'checked':''}> الاطلاع على خدمات العملاء والتشغيل معاً</label>`:''}
+    <p class="small muted" style="margin:0">الموظف يرى الرئيسية والخريطة والعدادات. المشرف يرى ذلك مع المتابعة والتصدير والتقارير.</p>
+    ${S.isAdmin?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sfBoth" ${x?.both?'checked':''}> الاطلاع على صفحة التشغيل أيضاً</label>`:''}
     ${x?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sfA" ${x.active===false?'':'checked'}> الحساب نشط</label><p class="small muted" style="margin:0">اسم المستخدم: ${esc(x.username||x.id)}. لتغيير كلمة المرور استخدم لوحة Firebase.</p>`:''}`,
     `<button class="btn primary" id="sfSave">${x?'حفظ':'إضافة وإنشاء الحساب'}</button>${x&&S.isAdmin?'<button class="btn" id="sfDel" style="color:var(--c-bad)">حذف الموظف</button>':''}<button class="btn" id="sfBack">رجوع</button>`);
   const syncPerms=()=>{ const w=$('#sfPW'); if(w) w.style.display=ROLES[role]?.sup?'none':''; };
