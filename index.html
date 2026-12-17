@@ -15,6 +15,12 @@
   .tabs{justify-content:center}
   .tabs button{flex:0 1 170px}
 }
+.hov-card.leaflet-tooltip{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18);color:var(--text,#111);padding:10px 12px;white-space:normal;max-width:300px;min-width:230px}
+.hov-card.leaflet-tooltip:before{display:none}
+.hov-t{font-weight:700;font-size:15px;margin-bottom:6px}
+.hov-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:13px}
+.hov-dl dt{color:var(--muted,#666)}
+.hov-dl dd{margin:0;font-weight:600;text-align:start}
 </style>
 <title>متابعة مركز الغماس</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -376,6 +382,30 @@ function catOf(s){
   if(s.mismatch) return 'diff';
   return 'ok';
 }
+const SVC_COL={'مسجل ومكتمل':'#0f766e','مخدوم غير مسجل':'#0284c7','عداد dummy مسجل وغير مكتمل':'#4338ca','حساب بدون عداد':'#92400e','غير مخدوم':'#6b7280'};
+function svcStatusOf(r){
+  const hasMeter=/[1-9]/.test(String(r.meter??''));
+  const nm=String(r.name??'').trim();
+  const hasName=nm!=='' && !['بدون اسم','—','-'].includes(nm);
+  if(!hasMeter) return String(r.account??'').trim()!=='' ? 'حساب بدون عداد' : 'غير مخدوم';
+  const dummy=/وهمي|dummy/i.test(String(r.name??''))||/Dummy/.test(String(r.notes??''));
+  if(dummy) return 'عداد dummy مسجل وغير مكتمل';
+  return hasName ? 'مسجل ومكتمل' : 'مخدوم غير مسجل';
+}
+async function applyServiceStatus(){
+  const recs=[...S.registry.values()];
+  const cnt={}; recs.forEach(r=>{ const k=svcStatusOf(r); cnt[k]=(cnt[k]||0)+1; });
+  const lines=Object.entries(cnt).map(([k,v])=>`${k}: ${v}`).join('\n');
+  if(!window.confirm(`سيُحسب لكل عقار (${recs.length}) حالة الخدمة:\n${lines}\n\nمتابعة؟`)) return;
+  try{
+    for(let i=0;i<recs.length;i+=400){
+      const b=S.db.batch();
+      recs.slice(i,i+400).forEach(r=>b.update(S.db.collection('registry').doc(r.id),{svcStatus:svcStatusOf(r)}));
+      await b.commit();
+    }
+    toast(`تم تطبيق حالة الخدمة على ${recs.length} عقاراً`);
+  }catch(err){ toast('تعذّر التطبيق: '+(err.message||err)); }
+}
 function pickCustFile(){ const i=document.createElement('input'); i.type='file'; i.accept='.xlsx,.xls'; i.onchange=e=>importCustFile(e); i.click(); }
 async function importCustFile(e){
   const f=e.target.files[0]; if(!f) return;
@@ -404,6 +434,29 @@ async function importCustFile(e){
     let ok=0; for(let i=0;i<recs.length;i+=400){ const b=S.db.batch(); recs.slice(i,i+400).forEach(x=>b.set(S.db.collection('registry').doc(x.id),x)); await b.commit(); ok+=Math.min(400,recs.length-i); }
     closeSheet(); toast(`تمت إضافة ${ok} عقاراً${dup?`، واستُبعد ${dup} مكرراً`:''}`);
   }catch(err){ toast('تعذّر استيراد الملف: '+(err.message||err)); }
+}
+function hoverHtml(p){
+  const r=p.type==='reg'?p.r:(p.r||null), sv=p.type==='sur'?p.s:null;
+  const kind = p.type==='sur' ? CATS[catOf(p.s)].t : (r?.meter ? 'عداد لم يُزر' : 'توصيلة بدون عداد');
+  const title = esc(r?.name || (r?.meter?'عداد':'توصيلة بدون عداد'));
+  const meter = r?.meter || sv?.meter || '';
+  const acc = r?.account || '';
+  const billed = r?.billed ? esc(r.billed) : 'لا';
+  const smart = r?.smart==='Y' ? 'ذكي' : r?.smart==='N' ? 'ميكانيكي' : '';
+  const rows=[
+    ['التصنيف', esc(kind)],
+    ['رقم العداد', meter?`<span dir="ltr">${esc(meter)}</span>`:'لا يوجد'],
+    ['رقم الحساب', acc?`<span dir="ltr">${esc(acc)}</span>`:'غير مسجل'],
+    ['العداد القديم', r?.oldMeter?`<span dir="ltr">${esc(r.oldMeter)}</span>`:''],
+    ['المخطط', esc(r?.sector||sv?.sector||'')],
+    ['حالة النظام', esc(r?.status||'')],
+    ['تصنيف العميل', esc(r?.cls||'')],
+    ['نوع العقار', esc(sv?.propType||r?.premise||'')],
+    ['مفوتر', billed],
+    ['القطر', esc(sv?.diameter||r?.sysDiameter||'')],
+    ['نوع العداد', smart],
+  ].filter(([k,v])=>v!=='' && v!==undefined);
+  return `<div class="hov-t">${title}</div><dl class="hov-dl">${rows.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 }
 function allPoints(){
   const out=[];
@@ -448,10 +501,11 @@ function renderMap(){
   if(S.mode!=='cs') return;
   for(const p of allPoints()){
     if(!S.filters.has(p.cat)) continue;
-    const col=css(p.cat==='pend'||p.cat==='pendc'?PEND.c:CATS[p.cat].c);
-    const mk=L.circleMarker([p.lat,p.lng], p.cat==='pend'?{radius:7,color:col,weight:3,fillColor:'#ffffff',fillOpacity:.85}:p.cat==='pendc'?{radius:6,color:'#7c3aed',weight:2.5,dashArray:'3 3',fillColor:'#ede9fe',fillOpacity:.9}:{radius:8,color:'#ffffff',weight:2,fillColor:col,fillOpacity:1});
+    const svcC=p.type==='reg'?SVC_COL[svcStatusOf(p.r)]:null;
+    const col=svcC||css(p.cat==='pend'||p.cat==='pendc'?PEND.c:CATS[p.cat].c);
+    const mk=L.circleMarker([p.lat,p.lng], svcC?{radius:7,color:svcC,weight:3,fillColor:'#ffffff',fillOpacity:.9}:p.cat==='pend'?{radius:7,color:col,weight:3,fillColor:'#ffffff',fillOpacity:.85}:p.cat==='pendc'?{radius:6,color:'#7c3aed',weight:2.5,dashArray:'3 3',fillColor:'#ede9fe',fillOpacity:.9}:{radius:8,color:'#ffffff',weight:2,fillColor:col,fillOpacity:1});
     mk.on('click',ev=>{ L.DomEvent.stopPropagation(ev); if(picking) return; p.type==='reg'?openDetail({r:p.r}):openDetail({s:p.s}); });
-    mk.bindTooltip(p.type==='reg'?(p.r.meter||'حساب '+p.r.account):(p.s.meter||'بدون عداد'),{direction:'top'});
+    mk.bindTooltip(hoverHtml(p),{direction:'top',className:'hov-card',opacity:1});
     mk.addTo(ptLayer);
   }
 }
@@ -1805,13 +1859,14 @@ function openMe(){
       <div class="list">${list.length?list.map(x=>`<button class="item" data-id="${esc(x.id)}"><span class="dot" style="background:var(${x.active===false?'--c-pend':ROLES[x.role]?.sup?'--accent':'--c-ok'})"></span><span class="main"><b>${esc(x.name)}</b><span>${ROLES[x.role]?.t||''}${x.username?' · '+esc(x.username):''}${x.active===false?' · موقوف':''}</span></span></button>`).join(''):'<div class="empty">لم تضف أي موظف بعد.</div>'}</div>
       ${S.isAdmin?'':'<p class="small muted" style="margin:0">يمكنك إضافة موظفين جدد. تعديل الموظفين الحاليين للمدير فقط.</p>'}`;
   }
-  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button><button class="btn primary" id="admCust">استيراد قائمة العملاء</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
+  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button><button class="btn primary" id="admCust">استيراد قائمة العملاء</button><button class="btn primary" id="admSvc">تطبيق حالة الخدمة على كل العقارات</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
   $('#stAdd')&&($('#stAdd').onclick=()=>openStaffForm());
   $('#admImp')&&($('#admImp').onclick=importInitial);
   $('#admLock')&&($('#admLock').onclick=()=>pickStatusFile('lock'));
   $('#admSticker')&&($('#admSticker').onclick=()=>pickStatusFile('sticker'));
   $('#admUpd')&&($('#admUpd').onclick=()=>pickUpdateFile());
   $('#admCust')&&($('#admCust').onclick=()=>pickCustFile());
+  $('#admSvc')&&($('#admSvc').onclick=()=>applyServiceStatus());
   $('#admDelOut')&&($('#admDelOut').onclick=()=>admDelOutside());
   $('#stOut').onclick=()=>GH.logout();
   if(S.isAdmin) $('.sheet').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>openStaffForm(b.dataset.id));
