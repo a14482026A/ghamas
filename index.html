@@ -392,10 +392,12 @@ function svcStatusOf(r){
   const hasMeter=hasRealMeter(r.meter);
   const nm=String(r.name??'').trim();
   const hasName=nm!=='' && !['بدون اسم','—','-'].includes(nm);
+  if(r.network==='لاتوجد لديه شبكة') return 'غير مخدوم';
   if(!hasMeter) return String(r.account??'').trim()!=='' ? 'حساب بدون عداد' : 'غير مخدوم';
   const dummy=/وهمي|dummy/i.test(String(r.name??''))||/Dummy/.test(String(r.notes??''));
   if(dummy) return 'عداد dummy مسجل وغير مكتمل';
-  return hasName ? 'مسجل ومكتمل' : 'مخدوم غير مسجل';
+  const hasAcc=String(r.account??'').trim()!=='';
+  return (hasName && hasAcc) ? 'مسجل ومكتمل' : 'مخدوم غير مسجل';
 }
 async function applyServiceStatus(){
   const recs=[...S.registry.values()];
