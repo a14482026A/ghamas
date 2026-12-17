@@ -307,7 +307,7 @@ const WB = {"S": 26.209130520926276, "N": 26.269921851929915, "W": 43.8314950447
 
 /* ---------- constants ---------- */
 const CATS = {
-  ok:      {t:'مسجل ومطابق', c:'--c-ok', act:'لا إجراء'},
+  ok:      {t:'مسجل ومكتمل', c:'--c-ok', act:'لا إجراء'},
   diff:    {t:'مسجل وبياناته مختلفة', c:'--c-diff', act:'رفع طلب تصحيح بيانات'},
   miss:    {t:'مسجل ولم يوجد في الميدان', c:'--c-miss', act:'زيارة ثانية ثم إيقاف الحساب أو التحقق'},
   new:     {t:'موجود في الميدان وغير مسجل', c:'--c-new', act:'فتح حساب أو إحالة لإجراء المخالفة'},
@@ -371,7 +371,7 @@ async function compress(file){
 
 /* ---------- state ---------- */
 const S = { section:'cs', vops:[], wos:[], shifts:[], press:[], nrw:[], mode:'cs', view:'home', registry:new Map(), surveys:new Map(), settings:{}, me:null, canWrite:null, canEdit:false,
-  db:null, user:null, assets:null, downloads:null, names:{}, filters:new Set(Object.keys(CATS).concat('pend','pendc')), listF:'all', listQ:'', listSec:'', loaded:{r:false,s:false} };
+  db:null, user:null, assets:null, downloads:null, names:{}, filters:new Set(Object.keys(CATS)), listF:'all', listQ:'', listSec:'', loaded:{r:false,s:false} };
 
 function surveyFor(regId){ for(const s of S.surveys.values()) if(s.regId===regId) return s; return null; }
 function catOf(s){
@@ -383,8 +383,13 @@ function catOf(s){
   return 'ok';
 }
 const SVC_COL={'مسجل ومكتمل':'#0f766e','مخدوم غير مسجل':'#0284c7','عداد dummy مسجل وغير مكتمل':'#4338ca','حساب بدون عداد':'#92400e','غير مخدوم':'#6b7280'};
+/* كل صنف من أصناف العدادات له لون ومعنى ثابتان: يظهران في الزاوية وعلى الدبابيس والبطاقة */
+const SVC_ORDER=Object.keys(SVC_COL);
+SVC_ORDER.forEach(l=>S.filters.add('svc:'+l));
+/* الرقم الصالح: ليس فارغاً ولا أصفاراً ولا رقماً مكرراً (مثل 00000000 أو 88888888) */
+function hasRealMeter(m){ const s=String(m??'').replace(/[\s-]/g,''); return s!=='' && !/^(\d)\1*$/.test(s); }
 function svcStatusOf(r){
-  const hasMeter=/[1-9]/.test(String(r.meter??''));
+  const hasMeter=hasRealMeter(r.meter);
   const nm=String(r.name??'').trim();
   const hasName=nm!=='' && !['بدون اسم','—','-'].includes(nm);
   if(!hasMeter) return String(r.account??'').trim()!=='' ? 'حساب بدون عداد' : 'غير مخدوم';
@@ -437,12 +442,12 @@ async function importCustFile(e){
 }
 function hoverHtml(p){
   const r=p.type==='reg'?p.r:(p.r||null), sv=p.type==='sur'?p.s:null;
-  const kind = p.type==='sur' ? CATS[catOf(p.s)].t : (r?.meter ? 'عداد لم يُزر' : 'توصيلة بدون عداد');
+  const kind = p.type==='sur' ? CATS[catOf(p.s)].t : svcStatusOf(r||{});
   const title = esc(r?.name || (r?.meter?'عداد':'توصيلة بدون عداد'));
-  const meter = r?.meter || sv?.meter || '';
+  const mRaw = r?.meter || sv?.meter || '';
+  const meter = hasRealMeter(mRaw) ? mRaw : '';
   const acc = r?.account || '';
   const billed = r?.billed ? esc(r.billed) : 'لا';
-  const smart = r?.smart==='Y' ? 'ذكي' : r?.smart==='N' ? 'ميكانيكي' : '';
   const rows=[
     ['التصنيف', esc(kind)],
     ['رقم العداد', meter?`<span dir="ltr">${esc(meter)}</span>`:'لا يوجد'],
@@ -454,7 +459,6 @@ function hoverHtml(p){
     ['نوع العقار', esc(sv?.propType||r?.premise||'')],
     ['مفوتر', billed],
     ['القطر', esc(sv?.diameter||r?.sysDiameter||'')],
-    ['نوع العداد', smart],
   ].filter(([k,v])=>v!=='' && v!==undefined);
   return `<div class="hov-t">${title}</div><dl class="hov-dl">${rows.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 }
@@ -500,8 +504,9 @@ function renderMap(){
   ptLayer.clearLayers(); mpLayer.clearLayers(); for(const q of (S.mapPts||[])){ const mk=L.marker([q.lat,q.lng],{icon:MP_PIN}); mk.on('click',ev=>{ L.DomEvent.stopPropagation(ev); if(picking) return; openMapPoint(q); }); mk.bindTooltip(q.kind||'نقطة',{direction:'top'}); mk.addTo(mpLayer); }
   if(S.mode!=='cs') return;
   for(const p of allPoints()){
-    if(!S.filters.has(p.cat)) continue;
-    const svcC=p.type==='reg'?SVC_COL[svcStatusOf(p.r)]:null;
+    const svcK=p.type==='reg'?svcStatusOf(p.r):null;
+    if(!S.filters.has(svcK?'svc:'+svcK:p.cat)) continue;
+    const svcC=p.type==='reg'?SVC_COL[svcK]:null;
     const col=svcC||css(p.cat==='pend'||p.cat==='pendc'?PEND.c:CATS[p.cat].c);
     const mk=L.circleMarker([p.lat,p.lng], svcC?{radius:7,color:svcC,weight:3,fillColor:'#ffffff',fillOpacity:.9}:p.cat==='pend'?{radius:7,color:col,weight:3,fillColor:'#ffffff',fillOpacity:.85}:p.cat==='pendc'?{radius:6,color:'#7c3aed',weight:2.5,dashArray:'3 3',fillColor:'#ede9fe',fillOpacity:.9}:{radius:8,color:'#ffffff',weight:2,fillColor:col,fillOpacity:1});
     mk.on('click',ev=>{ L.DomEvent.stopPropagation(ev); if(picking) return; p.type==='reg'?openDetail({r:p.r}):openDetail({s:p.s}); });
@@ -511,9 +516,11 @@ function renderMap(){
 }
 function renderLegend(){
   const el=$('#legend'); if(S.mode!=='cs'){ el.innerHTML=''; return; }
-  const counts={pend:0}; Object.keys(CATS).forEach(k=>counts[k]=0); allPoints().forEach(p=>counts[p.cat]++);
-  counts.pendc=counts.pendc||0; const items=[['pend',{t:'عداد لم يُزر',c:'--c-pend'}],['pendc',{t:'توصيلة بدون عداد',c:'--c-pend'}]].concat(Object.entries(CATS)).filter(([k])=>counts[k]>0||k==='pend');
-  el.innerHTML=items.map(([k,v])=>`<button class="chip" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span class="dot ${k==='pend'?'hollow':''}" style="${k==='pendc'?'background:#ede9fe;border:2px dashed #7c3aed':`background:var(${v.c})`}"></span>${v.t} <span class="num">${counts[k]}</span></button>`).join('');
+  const counts={}; Object.keys(CATS).forEach(k=>counts[k]=0); const svcN={}; SVC_ORDER.forEach(l=>svcN[l]=0);
+  allPoints().forEach(p=>{ if(p.type==='reg') svcN[svcStatusOf(p.r)]++; else counts[p.cat]++; });
+  const svcChips=SVC_ORDER.map(l=>`<button class="chip" data-k="svc:${esc(l)}" aria-pressed="${S.filters.has('svc:'+l)}"><span class="dot hollow" style="border-color:${SVC_COL[l]}"></span>${esc(l)} <span class="num">${svcN[l]}</span></button>`);
+  const visChips=Object.entries(CATS).filter(([k])=>counts[k]>0).map(([k,v])=>`<button class="chip" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span class="dot" style="background:var(${v.c})"></span>${v.t} <span class="num">${counts[k]}</span></button>`);
+  el.innerHTML=svcChips.concat(visChips).join('');
   el.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{const k=b.dataset.k; S.filters.has(k)?S.filters.delete(k):S.filters.add(k); renderLegend(); renderMap();});
 }
 
