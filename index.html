@@ -460,6 +460,35 @@ async function importCustFile(e){
     closeSheet(); toast(`تمت إضافة ${ok} عقاراً${dup?`، واستُبعد ${dup} مكرراً`:''}`);
   }catch(err){ toast('تعذّر استيراد الملف: '+(err.message||err)); }
 }
+/* استيراد عدادات ميكانيكية بإحداثياتها من ملف إكسل: الأعمدة رقم العداد، خط العرض، خط الطول */
+function pickMeterFile(){ const i=document.createElement('input'); i.type='file'; i.accept='.xlsx,.xls'; i.onchange=e=>importMeterCoords(e); i.click(); }
+async function importMeterCoords(e){
+  const f=e.target.files[0]; if(!f) return;
+  try{
+    await loadXLSX(); const wb=XLSX.read(await f.arrayBuffer());
+    const raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',header:1});
+    const clean=t=>String(t??'').replace(/\s+/g,' ').trim();
+    const hi=raw.findIndex(r=>r.some(v=>clean(v)==='خط العرض'));
+    if(hi<0){ toast('لم أجد عمود خط العرض في الملف'); return; }
+    const hdr=raw[hi].map(v=>clean(v));
+    const cM=hdr.indexOf('رقم العداد'), cLa=hdr.indexOf('خط العرض'), cLo=hdr.indexOf('خط الطول');
+    if(cM<0||cLo<0){ toast('الأعمدة المطلوبة: رقم العداد، خط العرض، خط الطول'); return; }
+    const existing=new Set([...S.registry.values()].map(r=>String(r.meter??'').replace(/\D/g,'')).filter(Boolean));
+    const recs=[]; let dup=0;
+    raw.slice(hi+1).forEach((r,i)=>{
+      const meterRaw=clean(r[cM]); const digits=meterRaw.replace(/\D/g,'');
+      const la=parseFloat(r[cLa]), lo=parseFloat(r[cLo]);
+      if(!meterRaw || isNaN(la) || isNaN(lo)) return;
+      if(existing.has(digits)){ dup++; return; }
+      existing.add(digits);
+      recs.push({id:'kmz-'+(digits||'row'+i), meter:meterRaw, account:'', name:'', lat:la, lng:lo, source:'عداد ميكانيكي (KMZ)', status:'عداد ميكانيكي', notes:'مستورد من ملف KMZ بإحداثياته', at:new Date().toISOString(), byName:myName(), by:S.me||''});
+    });
+    if(!recs.length){ toast(dup?`كل العدادات موجودة مسبقاً (${dup})`:'لا توجد صفوف صالحة'); return; }
+    if(!window.confirm(`سيُضاف ${recs.length} عداداً ميكانيكياً بإحداثياتها${dup?`، ويُستبعد ${dup} موجوداً مسبقاً`:''}. متابعة؟`)) return;
+    let ok=0; for(let i=0;i<recs.length;i+=400){ const b=S.db.batch(); recs.slice(i,i+400).forEach(x=>b.set(S.db.collection('registry').doc(x.id),x)); await b.commit(); ok+=Math.min(400,recs.length-i); }
+    closeSheet(); toast(`تمت إضافة ${ok} عداداً${dup?`، واستُبعد ${dup} موجوداً`:''}`);
+  }catch(err){ toast('تعذّر استيراد الملف: '+(err.message||err)); }
+}
 function hoverHtml(p){
   const r=p.type==='reg'?p.r:(p.r||null), sv=p.type==='sur'?p.s:null;
   const kind = p.type==='sur' ? (p.cat.startsWith('svc:') ? p.cat.slice(4) : CATS[p.cat].t) : svcStatusOf(r||{});
@@ -1890,7 +1919,7 @@ function openMe(){
       <div class="list">${list.length?list.map(x=>`<button class="item" data-id="${esc(x.id)}"><span class="dot" style="background:var(${x.active===false?'--c-pend':ROLES[x.role]?.sup?'--accent':'--c-ok'})"></span><span class="main"><b>${esc(x.name)}</b><span>${ROLES[x.role]?.t||''}${x.username?' · '+esc(x.username):''}${x.active===false?' · موقوف':''}</span></span></button>`).join(''):'<div class="empty">لم تضف أي موظف بعد.</div>'}</div>
       ${S.isAdmin?'':'<p class="small muted" style="margin:0">يمكنك إضافة موظفين جدد. تعديل الموظفين الحاليين للمدير فقط.</p>'}`;
   }
-  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button><button class="btn primary" id="admCust">استيراد قائمة العملاء</button><button class="btn primary" id="admSvc">تطبيق حالة الخدمة على كل العقارات</button><button class="btn" id="admMeterFix">تنظيف الأرقام المكررة (لايوجد)</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
+  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button><button class="btn primary" id="admCust">استيراد قائمة العملاء</button><button class="btn primary" id="admSvc">تطبيق حالة الخدمة على كل العقارات</button><button class="btn" id="admMeterFix">تنظيف الأرقام المكررة (لايوجد)</button><button class="btn primary" id="admMeters">استيراد عدادات ميكانيكية بإحداثيات</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
   $('#stAdd')&&($('#stAdd').onclick=()=>openStaffForm());
   $('#admImp')&&($('#admImp').onclick=importInitial);
   $('#admLock')&&($('#admLock').onclick=()=>pickStatusFile('lock'));
@@ -1899,6 +1928,7 @@ function openMe(){
   $('#admCust')&&($('#admCust').onclick=()=>pickCustFile());
   $('#admSvc')&&($('#admSvc').onclick=()=>applyServiceStatus());
   $('#admMeterFix')&&($('#admMeterFix').onclick=()=>cleanRepeatedMeters());
+  $('#admMeters')&&($('#admMeters').onclick=()=>pickMeterFile());
   $('#admDelOut')&&($('#admDelOut').onclick=()=>admDelOutside());
   $('#stOut').onclick=()=>GH.logout();
   if(S.isAdmin) $('.sheet').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>openStaffForm(b.dataset.id));
