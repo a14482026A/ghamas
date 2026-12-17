@@ -234,6 +234,7 @@ td.n{font-family:var(--f-disp);font-variant-numeric:tabular-nums;text-align:cent
 <div id="app">
   <header class="topbar">
     <div class="brand"><b>متابعة مركز الغماس</b><button class="me-btn" id="meBtn" hidden aria-label="حسابي والموظفون"></button><button id="setBtn" hidden style="margin-inline-start:auto;border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer">الإعدادات</button><span id="sub">العدادات والتوصيلات والزيارات الميدانية</span></div>
+    <div class="seg" role="group" aria-label="القسم"><button id="sec-cs" aria-pressed="true">خدمات العملاء</button><button id="sec-op" aria-pressed="false">التشغيل والصيانة</button></div>
   </header>
   <div class="notice" id="notice" hidden></div>
   <main>
@@ -524,6 +525,8 @@ function startPick(cb){
 function endPick(){ picking=null; $('#sheetRoot').hidden=false; $('#pickBanner').hidden=true; map.getContainer().classList.remove('leaflet-crosshair'); }
 map.on('click',e=>{ if(!picking) return; const cb=picking; endPick(); cb({lat:+e.latlng.lat.toFixed(7),lng:+e.latlng.lng.toFixed(7)}); });
 $('#pickCancel').onclick=()=>{ const cb=picking; endPick(); cb&&cb(null); };
+
+$('#sec-cs').onclick=()=>setSection('cs'); $('#sec-op').onclick=()=>setSection('op');
 
 /* ---------- views & modes ---------- */
 function showView(v){
@@ -1043,7 +1046,12 @@ function renderTabs(){
   $('#tabs').innerHTML=TABS[S.section].map(([v,t,ic])=>`<button data-v="${v}" aria-current="${S.view===v?'page':'false'}">${svgI(ic)}${t}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>showView(b.dataset.v));
 }
-function setSection(sec){ S.section='cs'; if(sec==='op') setMode('op'); }
+function setSection(sec){
+  if(typeof canSec==='function'&&!canSec(sec)) return;
+  S.section=sec; $('#sec-cs').setAttribute('aria-pressed',sec==='cs'); $('#sec-op').setAttribute('aria-pressed',sec==='op');
+  $('#sub').textContent = sec==='op' ? 'شبكة المياه · المحابس والبلاغات والورديات' : 'العدادات والتوصيلات والزيارات الميدانية';
+  setMode(sec); showView(sec==='op'?'ohome':'home');
+}
 
 const VALVE_ACT={open:'فتح كامل',close:'إغلاق',throttle:'تخفيف (فتح جزئي)',exercise:'تمرين وقائي',repair:'إصلاح المحبس',fault:'معطّل / لا يتحرك'};
 const HYD_ACT={inspect:'فحص',flush:'غسيل وتصريف',repair:'إصلاح',fault:'معطّلة'};
@@ -1773,7 +1781,7 @@ function hasPerm(p){ if(S.isAdmin||isSup()) return true; if(!S.emp) return false
 function canW(){ return S.canWrite!==false && hasPerm(S.section==='op'?'ops':'visit'); }
 function canExp(){ return isSup()||hasPerm('export'); }
 function applyRole(){
-  $('.topbar .seg').hidden=!(canSec('cs')&&canSec('op'));
+  $('#sec-cs').hidden=!canSec('cs'); $('#sec-op').hidden=!canSec('op'); $('.topbar .seg').hidden=!(canSec('cs')&&canSec('op'));
   if(!canSec(S.section)) setSection(canSec('cs')?'cs':'op');
   const b=$('#meBtn'); const nm=S.isAdmin&&!S.emp?'(—)':(S.emp?.name||'');
   $('#setBtn').hidden=!(S.isAdmin||S.emp); b.hidden=!(S.isAdmin||S.emp); b.textContent=nm?nm.trim().split(/\s+/).map(w=>w[0]).slice(0,2).join(''):'؟'; b.title=nm;
