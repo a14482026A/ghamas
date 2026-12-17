@@ -387,7 +387,25 @@ const SVC_COL={'مسجل ومكتمل':'#0f766e','مسجل غير مكتمل':'#
 const SVC_ORDER=Object.keys(SVC_COL);
 SVC_ORDER.forEach(l=>S.filters.add('svc:'+l));
 /* الرقم الصالح: ليس فارغاً ولا أصفاراً ولا رقماً مكرراً (مثل 00000000 أو 88888888) */
-function hasRealMeter(m){ const s=String(m??'').replace(/[\s-]/g,''); return s!=='' && !/^(\d)\1*$/.test(s); }
+function hasRealMeter(m){ const s=String(m??'').replace(/[\s-]/g,''); return /[1-9]/.test(s) && !/^(\d)\1*$/.test(s); }
+/* الأرقام الصفرية أو المكررة تُستبدل بعبارة «لايوجد» في السجلات والزيارات */
+const NO_METER='لايوجد';
+async function cleanRepeatedMeters(){
+  const bad=v=>{ const s=String(v??'').replace(/[\s-]/g,''); return s!=='' && s!==NO_METER && !hasRealMeter(v); };
+  const regs=[...S.registry.values()].filter(r=>bad(r.meter));
+  const svs=[...S.surveys.values()].filter(s=>bad(s.meter));
+  if(!regs.length && !svs.length){ toast('لا توجد أرقام مكررة'); return; }
+  const sample=regs.slice(0,8).map(r=>r.meter).join('\n');
+  if(!window.confirm(`سيُستبدل رقم العداد بعبارة «${NO_METER}» في:\n- ${regs.length} سجلاً في القائمة\n- ${svs.length} زيارة\n\nأمثلة:\n${sample}\n\nمتابعة؟`)) return;
+  try{
+    const ops=[...regs.map(r=>({ref:S.db.collection('registry').doc(r.id),data:{meter:NO_METER,svcStatus:svcStatusOf({...r,meter:NO_METER})}})),
+               ...svs.map(s=>({ref:S.db.collection('surveys').doc(s.id),data:{meter:NO_METER}}))];
+    for(let i=0;i<ops.length;i+=400){
+      const b=S.db.batch(); ops.slice(i,i+400).forEach(o=>b.update(o.ref,o.data)); await b.commit();
+    }
+    toast(`تم تحديث ${regs.length} سجلاً و${svs.length} زيارة`);
+  }catch(err){ toast('تعذّر التحديث: '+(err.message||err)); }
+}
 function svcStatusOf(r){
   const hasMeter=hasRealMeter(r.meter);
   const nm=String(r.name??'').trim();
@@ -466,6 +484,8 @@ function hoverHtml(p){
 }
 /* حالة أي عقار مرتبط بسجل في القائمة تُحسب بالقاعدة نفسها (كل الأصناف)، ويبقى «موجود وغير مسجل» كما هو لأنه لا سجل له */
 function visitCat(c,r){ if(!r || c==='new') return c; return 'svc:'+svcStatusOf(r); }
+/* وصف عرض الصنف: للأصناف الخمسة لون مباشر، ولباقي الأصناف متغيّر CSS */
+function catView(k){ if(k==='pend') return PEND; if(k.startsWith('svc:')){ const l=k.slice(4); return {t:l,bg:SVC_COL[l]}; } return CATS[k]; }
 function allPoints(){
   const out=[];
   for(const r of S.registry.values()){ const s=surveyFor(r.id); if(!s && r.lat) out.push({type:'reg',r,cat:r.meter?'pend':'pendc',lat:r.lat,lng:r.lng}); }
@@ -683,12 +703,12 @@ function photoUrl(id){ return id ? (String(id).startsWith('http')?id:'/_blob/'+e
 function openDetail({r,s}){
   if(s && !r && s.regId) r=S.registry.get(s.regId);
   if(r && !s) s=surveyFor(r.id);
-  const cat = s?catOf(s):'pend'; const C = s?CATS[cat]:PEND;
+  const cat = s?visitCat(catOf(s),r):'pend'; const C = s?catView(cat):PEND;
   const lat=s?.lat||r?.lat, lng=s?.lng||r?.lng;
   const rows=[];
   const add=(k,v)=>{ if(v!==undefined && v!==null && v!=='') rows.push(`<dt>${k}</dt><dd>${v}</dd>`); };
-  add('التصنيف',`<span class="pill" style="background:var(${C.c})">${C.t}</span>`);
-  if(s) add('الإجراء', esc(CATS[cat].act));
+  add('التصنيف',`<span class="pill" style="background:${C.bg||'var('+C.c+')'}">${C.t}</span>`);
+  if(s && C.act) add('الإجراء', esc(C.act));
   add('رقم العداد', `<span class="num">${esc(s?.meter||r?.meter)}</span>`);
   add('رقم الحساب', `<span class="num">${esc(s?.account||r?.account)}</span>`);
   add('اسم العميل', esc(r?.name||s?.custName));
@@ -849,7 +869,7 @@ function openForm({r,s,kind}){
 /* ---------- list ---------- */
 function rowsAll(){
   const out=[];
-  for(const r of S.registry.values()){ const s=surveyFor(r.id); out.push({r,s,cat:s?catOf(s):'pend',meter:s?.meter||r.meter||('حساب '+r.account),name:r.name,sector:s?.sector||r.sector}); }
+  for(const r of S.registry.values()){ const s=surveyFor(r.id); out.push({r,s,cat:s?visitCat(catOf(s),r):'pend',meter:s?.meter||r.meter||('حساب '+r.account),name:r.name,sector:s?.sector||r.sector}); }
   for(const s of S.surveys.values()) if(!s.regId) out.push({s,cat:catOf(s),meter:s.meter||'—',name:s.custName||'',sector:s.sector});
   return out;
 }
@@ -878,7 +898,7 @@ function renderList(){
   <div class="filters">${F.map(([k,t])=>`<button class="chip" data-f="${k}" aria-pressed="${S.listF===k}">${t}</button>`).join('')}</div>
   <div class="filters">${[['done','مكتملة البيانات'],['notdone','غير مكتملة البيانات'],['meterNotdone','العدادات غير المكتملة'],['geo','لها إحداثيات'],['nameMob','لها اسم ورقم جوال'],['netNew','الشبكة الجديدة'],['netOld','الشبكة القديمة'],['noNet','لاتوجد لديه شبكة']].map(([k,t])=>`<button class="chip" data-df="${k}" aria-pressed="${S.listDF.has(k)}">${t}</button>`).join('')}</div>
   <div class="small muted">${rows.length} من ${all.length}</div>
-  <div class="list">${rows.length?rows.map((x,i)=>{const C=x.cat==='pend'?PEND:CATS[x.cat];return `<button class="item" data-i="${i}"><span class="dot ${x.cat==='pend'?'hollow':''}" style="background:var(${C.c})"></span><span class="main"><b>${esc(x.meter)}</b><span>${esc(x.name||'—')} · مخطط ${x.sector||'—'}${S.myPos&&rowLL(x)?' · <b style="color:#2563eb">'+fmtDist(myDist(rowLL(x)))+'</b>':''}</span></span><span class="pill ${x.cat==='pend'?'pend':''}" style="${x.cat==='pend'?'':`background:var(${C.c})`}">${C.t}</span></button>`;}).join(''):`<div class="empty">${S.loaded.r?'لا توجد نتائج مطابقة.':'جارٍ تحميل العدادات…'}</div>`}</div>`;
+  <div class="list">${rows.length?rows.map((x,i)=>{const C=catView(x.cat);return `<button class="item" data-i="${i}"><span class="dot ${x.cat==='pend'?'hollow':''}" style="background:${C.bg||'var('+C.c+')'}"></span><span class="main"><b>${esc(x.meter)}</b><span>${esc(x.name||'—')} · مخطط ${x.sector||'—'}${S.myPos&&rowLL(x)?' · <b style="color:#2563eb">'+fmtDist(myDist(rowLL(x)))+'</b>':''}</span></span><span class="pill ${x.cat==='pend'?'pend':''}" style="${x.cat==='pend'?'':`background:${C.bg||'var('+C.c+')'}`}">${C.t}</span></button>`;}).join(''):`<div class="empty">${S.loaded.r?'لا توجد نتائج مطابقة.':'جارٍ تحميل العدادات…'}</div>`}</div>`;
   $('#lq').oninput=e=>{S.listQ=e.target.value; clearTimeout(renderList._t); renderList._t=setTimeout(()=>{renderList(); const el=$('#lq'); el.focus(); el.setSelectionRange(el.value.length,el.value.length);},250);};
   $('#ls').onchange=e=>{S.listSec=e.target.value; renderList();};
   w.querySelectorAll('.filters .chip[data-f]').forEach(b=>b.onclick=()=>{S.listF=b.dataset.f; renderList();});
@@ -1870,7 +1890,7 @@ function openMe(){
       <div class="list">${list.length?list.map(x=>`<button class="item" data-id="${esc(x.id)}"><span class="dot" style="background:var(${x.active===false?'--c-pend':ROLES[x.role]?.sup?'--accent':'--c-ok'})"></span><span class="main"><b>${esc(x.name)}</b><span>${ROLES[x.role]?.t||''}${x.username?' · '+esc(x.username):''}${x.active===false?' · موقوف':''}</span></span></button>`).join(''):'<div class="empty">لم تضف أي موظف بعد.</div>'}</div>
       ${S.isAdmin?'':'<p class="small muted" style="margin:0">يمكنك إضافة موظفين جدد. تعديل الموظفين الحاليين للمدير فقط.</p>'}`;
   }
-  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button><button class="btn primary" id="admCust">استيراد قائمة العملاء</button><button class="btn primary" id="admSvc">تطبيق حالة الخدمة على كل العقارات</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
+  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button><button class="btn primary" id="admCust">استيراد قائمة العملاء</button><button class="btn primary" id="admSvc">تطبيق حالة الخدمة على كل العقارات</button><button class="btn" id="admMeterFix">تنظيف الأرقام المكررة (لايوجد)</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
   $('#stAdd')&&($('#stAdd').onclick=()=>openStaffForm());
   $('#admImp')&&($('#admImp').onclick=importInitial);
   $('#admLock')&&($('#admLock').onclick=()=>pickStatusFile('lock'));
@@ -1878,6 +1898,7 @@ function openMe(){
   $('#admUpd')&&($('#admUpd').onclick=()=>pickUpdateFile());
   $('#admCust')&&($('#admCust').onclick=()=>pickCustFile());
   $('#admSvc')&&($('#admSvc').onclick=()=>applyServiceStatus());
+  $('#admMeterFix')&&($('#admMeterFix').onclick=()=>cleanRepeatedMeters());
   $('#admDelOut')&&($('#admDelOut').onclick=()=>admDelOutside());
   $('#stOut').onclick=()=>GH.logout();
   if(S.isAdmin) $('.sheet').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>openStaffForm(b.dataset.id));
