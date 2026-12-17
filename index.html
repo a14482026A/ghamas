@@ -16,7 +16,7 @@
   .tabs button{flex:0 1 170px}
 }
 </style>
-<title>مركز الغماس</title>
+<title>متابعة مركز الغماس</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;600;700&display=swap">
@@ -233,8 +233,7 @@ td.n{font-family:var(--f-disp);font-variant-numeric:tabular-nums;text-align:cent
 <body>
 <div id="app">
   <header class="topbar">
-    <div class="brand"><b>مركز الغماس</b><button class="me-btn" id="meBtn" hidden aria-label="حسابي والموظفون"></button><button id="setBtn" hidden style="margin-inline-start:auto;border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer">الإعدادات</button><span id="sub">العدادات والتوصيلات والزيارات الميدانية</span></div>
-    <div class="seg" role="group" aria-label="القسم"><button id="sec-cs" aria-pressed="true">قسم خدمات العملاء</button><button id="sec-op" aria-pressed="false">قسم التشغيل والصيانة</button></div>
+    <div class="brand"><b>متابعة مركز الغماس</b><button class="me-btn" id="meBtn" hidden aria-label="حسابي والموظفون"></button><button id="setBtn" hidden style="margin-inline-start:auto;border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer">الإعدادات</button><span id="sub">العدادات والتوصيلات والزيارات الميدانية</span></div>
   </header>
   <div class="notice" id="notice" hidden></div>
   <main>
@@ -257,7 +256,7 @@ td.n{font-family:var(--f-disp);font-variant-numeric:tabular-nums;text-align:cent
 </div>
 <div id="sheetRoot"></div>
 <div class="toast" id="toast" hidden></div>
-<div class="lock" id="lock"><div class="lock-box"><h1>مركز الغماس</h1><p class="muted">جارٍ التحميل…</p></div></div>
+<div class="lock" id="lock"><div class="lock-box"><h1>متابعة مركز الغماس</h1><p class="muted">جارٍ التحميل…</p></div></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -377,6 +376,35 @@ function catOf(s){
   if(!s.regId) return 'new';
   if(s.mismatch) return 'diff';
   return 'ok';
+}
+function pickCustFile(){ const i=document.createElement('input'); i.type='file'; i.accept='.xlsx,.xls'; i.onchange=e=>importCustFile(e); i.click(); }
+async function importCustFile(e){
+  const f=e.target.files[0]; if(!f) return;
+  try{
+    await loadXLSX(); const wb=XLSX.read(await f.arrayBuffer());
+    const raw=XLSX.utils.sheet_to_json(wb.worksheets?wb.worksheets[0]:wb.Sheets[wb.SheetNames[0]],{defval:'',header:1});
+    const dig=v=>String(v??'').replace(/\D/g,'');
+    const clean=t=>String(t??'').replace(/\s+/g,' ').trim();
+    const hdrIdx=raw.findIndex(r=>r.some(v=>clean(v)==='اسم العميل' || clean(v)==='الاسم'));
+    if(hdrIdx<0){ toast('لم أجد عمود الاسم في الملف'); return; }
+    const hdr=raw[hdrIdx].map(v=>clean(v));
+    const col=(...names)=>hdr.findIndex(h=>names.includes(h));
+    const cN=col('اسم العميل','الاسم'), cM=col('رقم الجوال'), cT=col('نوع العقار'), cD=col('الاستحقاق'), cO=col('الملاحظات');
+    const existing=new Set(); for(const r of S.registry.values()){ const m=dig(r.mobile).slice(-9); if(m.length===9) existing.add(m); }
+    const recs=[]; let dup=0, dupList=[];
+    raw.slice(hdrIdx+1).forEach((r,i)=>{
+      const name=clean(r[cN]), mob=dig(r[cM]), m9=mob.slice(-9);
+      if(!name && !mob) return;
+      if(m9.length===9 && existing.has(m9)){ dup++; dupList.push(name||mob); return; }
+      if(m9.length===9) existing.add(m9);
+      const id=mob?'cust-'+mob:'cust-row-'+Date.now()+'-'+i;
+      recs.push({id,name,mobile:mob,propType:clean(r[cT]),dueStatus:clean(r[cD]),notes:clean(r[cO]),account:'',meter:'',source:'قائمة عملاء',status:'قائمة عملاء',at:new Date().toISOString(),byName:myName(),by:S.me||''});
+    });
+    if(!recs.length){ toast(dup?`كل الصفوف مكررة (${dup})`:'لا توجد صفوف صالحة'); return; }
+    if(!window.confirm(`سيُضاف ${recs.length} عقاراً جديداً${dup?`، ويُستبعد ${dup} مكرراً برقم الجوال`:''}، وتُحسب ضمن العدد دون إحداثيات. متابعة؟`)) return;
+    let ok=0; for(let i=0;i<recs.length;i+=400){ const b=S.db.batch(); recs.slice(i,i+400).forEach(x=>b.set(S.db.collection('registry').doc(x.id),x)); await b.commit(); ok+=Math.min(400,recs.length-i); }
+    closeSheet(); toast(`تمت إضافة ${ok} عقاراً${dup?`، واستُبعد ${dup} مكرراً`:''}`);
+  }catch(err){ toast('تعذّر استيراد الملف: '+(err.message||err)); }
 }
 function allPoints(){
   const out=[];
@@ -499,7 +527,7 @@ $('#pickCancel').onclick=()=>{ const cb=picking; endPick(); cb&&cb(null); };
 
 /* ---------- views & modes ---------- */
 function showView(v){
-  S.view=v; renderTabs();
+  S.view=v; if(v==='omap'&&S.mode!=='op') setMode('op'); if(v==='map'&&S.mode!=='cs') setMode('cs'); renderTabs();
   ['home','list','dash','ohome','work','shift'].forEach(x=>$('#v-'+x).hidden=x!==v);
   const onMap=v==='map'||v==='omap';
   $('#legend').hidden=v!=='map'; $('#layerBtn').hidden=true; $('#opsCard').hidden=v!=='omap';
@@ -526,6 +554,8 @@ function renderHome(){
   const tiles=[
     canW()?['add','تسجيل عداد','عداد مسجل أو جديد أو توصيل بدون عداد','primary']:null,
     ['map','خريطة العدادات','المخططات الفرعية والعدادات على الصورة الجوية'],
+    ['net','خريطة الشبكة','المحابس والبلاغات على الشبكة'],
+    ['drop','الفاقد','المغذّاة مقابل المفوترة ولكل مخطط'],
     ['list','قائمة العدادات',`${st.reg} عقار في القائمة · ${st.cat.pend} لم يُزر`],
     ['dash','المتابعة والتصدير','التقدّم والتصنيفات وملف إكسل'],
     ['plug','حملة توصيل العملاء',`${campTargets().length} عقار بدون عداد أو خدمة`],
@@ -533,14 +563,15 @@ function renderHome(){
     ['bill','مراجعة الفوترة',`${billFlags().length} حالة تحتاج مراجعة`],
     ['qr','باركود الزملاء','للدخول إلى التطبيق من الجوال'],
   ].filter(Boolean);
-  $('#homeWrap').innerHTML=`<div class="home-hero"><h1>قسم خدمات العملاء</h1>
+  $('#homeWrap').innerHTML=`<div class="home-hero">
     <div class="card"><div class="row" style="justify-content:space-between"><span><span class="num" style="font-size:22px;font-weight:700">${st.visited}</span> <span class="muted">من ${st.reg} عقار مسجل تمت زيارته</span></span><span class="num">${pct}%</span></div>
     <div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>
     <div class="small muted" style="margin-top:8px">${st.surveys} زيارة ميدانية · ${st.cat.new} عداد غير مسجل · 7 مخططات فرعية</div></div></div>
     <div class="tiles">${tiles.map(([k,b,s,cl])=>`<button class="tile ${cl||''}" data-k="${k}"><span class="ic">${IC[k]?svgI(k):svg(k)}</span><b>${b}</b><span>${s}</span></button>`).join('')}</div>`;
   document.querySelectorAll('#homeWrap .tile').forEach(el=>el.onclick=()=>{ const k=el.dataset.k;
     if(k==='add') openForm({}); else if(k==='map'){ if(S.mode!=='cs') setMode('cs'); showView('map'); }
-    else if(k==='net'){ setSection('op'); }
+    else if(k==='net'){ showView('omap'); }
+    else if(k==='drop'){ openLoss(); }
     else if(k==='list') showView('list'); else if(k==='dash') showView('dash'); else if(k==='plug') openCampaign(); else if(k==='msg') openComplaints(); else if(k==='bill') openBilling();
     else if(k==='qr'){ showView('dash'); setTimeout(()=>$('#qrCard')?.scrollIntoView({behavior:'smooth'}),50); } });
 }
@@ -849,7 +880,7 @@ async function saveQR(){
   const q=qrcode(0,'M'); q.addData(u); q.make(); const n=q.getModuleCount(); const s=16, pad=4*s, W=n*s+pad*2, H=W+90;
   const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,W,H); x.fillStyle='#000';
   for(let r=0;r<n;r++)for(let k=0;k<n;k++) if(q.isDark(r,k)) x.fillRect(pad+k*s,pad+r*s,s,s);
-  x.font='bold 34px "Readex Pro", Tahoma, sans-serif'; x.textAlign='center'; x.direction='rtl'; x.fillText('مركز الغماس',W/2,W+40);
+  x.font='bold 34px "Readex Pro", Tahoma, sans-serif'; x.textAlign='center'; x.direction='rtl'; x.fillText('متابعة مركز الغماس',W/2,W+40);
   const blob=await new Promise(r=>c.toBlob(r,'image/png'));
   try{ await S.downloads.save({filename:'باركود_مركز_الغماس.png',data:blob}); }catch(e){ if(e?.code!=='declined') toast('تعذّر حفظ الصورة'); }
 }
@@ -1012,13 +1043,7 @@ function renderTabs(){
   $('#tabs').innerHTML=TABS[S.section].map(([v,t,ic])=>`<button data-v="${v}" aria-current="${S.view===v?'page':'false'}">${svgI(ic)}${t}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>showView(b.dataset.v));
 }
-function setSection(sec){
-  if(typeof canSec==='function'&&!canSec(sec)) return;
-  S.section=sec; $('#sec-cs').setAttribute('aria-pressed',sec==='cs'); $('#sec-op').setAttribute('aria-pressed',sec==='op');
-  $('#sub').textContent = sec==='op' ? 'شبكة المياه · المحابس والبلاغات والورديات' : 'العدادات والتوصيلات والزيارات الميدانية';
-  setMode(sec); showView(sec==='op'?'ohome':'home');
-}
-$('#sec-cs').onclick=()=>setSection('cs'); $('#sec-op').onclick=()=>setSection('op');
+function setSection(sec){ S.section='cs'; if(sec==='op') setMode('op'); }
 
 const VALVE_ACT={open:'فتح كامل',close:'إغلاق',throttle:'تخفيف (فتح جزئي)',exercise:'تمرين وقائي',repair:'إصلاح المحبس',fault:'معطّل / لا يتحرك'};
 const HYD_ACT={inspect:'فحص',flush:'غسيل وتصريف',repair:'إصلاح',fault:'معطّلة'};
@@ -1080,7 +1105,7 @@ function renderOHome(){
     ['play','تشغيل الشبكة',`${GEO.sectors.filter(s=>commStage(s.n)===6).length} من 7 مخططات مشغّلة`,'','comm'],
     ['cut','مخطِّط الإغلاق','المحابس والعملاء المتأثرون وإشعارهم','','iso'],
     ['pump','سجل الضخ والخزان','عداد التدفق والمضخات والمنسوب','','pump'],
-    ['drop','تقليل الفاقد','المغذّاة مقابل المفوترة ولكل مخطط','','loss'],
+    ['drop','الفاقد','المغذّاة مقابل المفوترة ولكل مخطط','','loss'],
     ['gauge','قراءات الضغط','تسجيل ومتابعة ضغط الشبكة','','press'],
     ['flask','جودة المياه','الكلور المتبقي والعكارة','','qual'],
     ['cal','الصيانة الوقائية','تمرين المحابس وفحص الحنفيات','','pm'],
@@ -1315,16 +1340,40 @@ function openLoss(){
       <div class="fld"><label for="nM">الشهر</label><input id="nM" type="month" value="${now}"></div>
       <div class="fld"><label for="nS">المياه المغذّاة (م³)</label><input id="nS" type="number" inputmode="decimal" dir="ltr" placeholder="من عداد التغذية" value="${monthSupply(now)?Math.round(monthSupply(now)):''}"></div>
       <div class="fld"><label for="nB">المياه المفوترة (م³)</label><input id="nB" type="number" inputmode="decimal" dir="ltr" placeholder="من نظام الفوترة"></div></div>
-      ${canW()?'<button class="btn primary" id="nSave" style="margin-top:10px">حفظ الشهر</button>':''}</div>
+      ${canW()?'<button class="btn primary" id="nSave" style="margin-top:10px">حفظ الشهر</button> <button class="btn" id="nImp" style="margin-top:10px">استيراد ملف قراءات إكسل</button><input type="file" id="nImpF" accept=".xlsx,.xls" hidden>':''}</div>
     ${months.length?`<div class="tbl-wrap"><table><thead><tr><th>الشهر</th><th>مغذّاة</th><th>مفوترة</th><th>الفاقد</th><th>نسبة الفاقد</th><th>منها تسربات</th></tr></thead><tbody>${months.map(m=>{const l=(+m.supplied||0)-(+m.billed||0); const p=m.supplied?l/m.supplied*100:0; const lk=leakM(m.id);
       return `<tr><td class="n">${m.id}</td><td class="n">${(+m.supplied||0).toLocaleString('en')}</td><td class="n">${(+m.billed||0).toLocaleString('en')}</td><td class="n">${l.toLocaleString('en')}</td><td class="n" style="color:var(${p>25?'--c-bad':p>15?'--c-diff':'--c-ok'});font-weight:700">${p.toFixed(1)}%</td><td class="n">${lk.toFixed(0)}</td></tr>`;}).join('')}</tbody></table></div>`:'<div class="small muted">لم تُسجّل أي أشهر بعد. أدخل كمية المياه المغذّاة من عداد التغذية والمفوترة من النظام لحساب نسبة الفاقد.</div>'}
     <div class="card" style="padding:12px"><h3>حسب المخطط (هذا الشهر)</h3><div class="tbl-wrap"><table><thead><tr><th>المخطط</th><th>عملاء</th><th>نشط</th><th>استهلاك تقديري م³/شهر</th><th>فقد تسربات م³</th><th>غير مسجل</th><th>شكاوى</th></tr></thead><tbody>${lossBySector().map(x=>`<tr><td>مخطط ${x.n}</td><td class="n">${x.regs}</td><td class="n">${x.active}</td><td class="n">${x.est.toFixed(0)}</td><td class="n">${x.leak.toFixed(0)}</td><td class="n">${x.unreg}</td><td class="n">${x.cmp}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted" style="margin:6px 0 0">الاستهلاك التقديري = مجموع متوسط الاستهلاك اليومي للعملاء × 30. عند تركيب عداد مدخل لكل مخطط يمكن مقارنته بهذا الرقم لمعرفة فاقد كل مخطط.</p></div>
     <p class="small muted" style="margin:0">الفاقد = المغذّاة − المفوترة. «منها تسربات» تقدير من بلاغات التسرب (الفقد بالساعة × مدة البقاء مفتوحاً). الباقي يشمل التوصيلات غير المسجلة وأخطاء العدادات.</p>`;
-  openSheet('تقليل الفاقد',body,'');
+  openSheet('الفاقد',body,'');
+  $('#nImp')&&($('#nImp').onclick=()=>$('#nImpF').click());
+  $('#nImpF')&&($('#nImpF').onchange=e=>importReadings(e));
   $('#nSave')&&($('#nSave').onclick=async()=>{ const m=$('#nM').value; if(!/^\d{4}-\d{2}$/.test(m)){ toast('اختر الشهر'); return; }
     const sup=+$('#nS').value, bil=+$('#nB').value; if(!sup){ toast('أدخل كمية المياه المغذّاة'); return; }
     try{ await S.db.collection('nrw').doc(m).set({supplied:sup,billed:bil||0,by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()}); toast('تم الحفظ'); setTimeout(openLoss,400); }catch(e){ toast('تعذّر الحفظ'); } });
+}
+
+async function importReadings(e){
+  const f=e.target.files[0]; if(!f) return;
+  try{
+    await loadXLSX(); const wb=XLSX.read(await f.arrayBuffer());
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false});
+    const pick=(r,...ks)=>{ for(const k of Object.keys(r)){ const c=String(k).replace(/\s+/g,' ').trim(); if(ks.some(x=>c.includes(x))) return r[k]; } return ''; };
+    const recs=[];
+    for(const r of rows){
+      const mRaw=String(pick(r,'الشهر')).trim(); const mm=mRaw.match(/(\d{4})-(\d{1,2})/);
+      let month=mm?mm[1]+'-'+String(mm[2]).padStart(2,'0'):'';
+      if(!month){ const d=new Date(mRaw); if(!isNaN(d)) month=d.toISOString().slice(0,7); }
+      const sup=parseFloat(String(pick(r,'المغذ')).replace(/,/g,'')), bil=parseFloat(String(pick(r,'المفوتر')).replace(/,/g,''));
+      if(!month||!(sup>0)) continue;
+      recs.push({month,supplied:sup,billed:isNaN(bil)?0:bil});
+    }
+    if(!recs.length){ toast('لم أجد أعمدة الشهر والمغذّاة والمفوترة في الملف'); return; }
+    if(!window.confirm(`سيُحفظ ${recs.length} شهراً، وتُستبدل الأشهر المكررة. متابعة؟`)) return;
+    for(const x of recs) await S.db.collection('nrw').doc(x.month).set({supplied:x.supplied,billed:x.billed,by:S.me||'',emp:S.emp?.id||'',byName:myName(),at:new Date().toISOString()});
+    toast(`تم استيراد ${recs.length} شهراً`); setTimeout(openLoss,400);
+  }catch(err){ toast('تعذّر قراءة الملف: '+(err.message||err)); }
 }
 
 /* ---- pressure readings ---- */
@@ -1704,7 +1753,7 @@ function afterVisit(doc){ if(doc.lat){ S.myPos={lat:doc.lat,lng:doc.lng,src:'آ�
 $('#nearBtn').onclick=()=>{ if(S.nearOn&&S.myPos){ S.nearOn=false; renderNear(); return; } S.nearOn=true; if(!S.myPos) askMyPos(); else renderNear(true); };
 
 /* ================= الموظفون والدخول ================= */
-const ROLES={cs:{t:'موظف خدمات العملاء',sec:['cs']},sup_cs:{t:'مشرف خدمات العملاء',sec:['cs'],sup:true},op:{t:'فني تشغيل وصيانة',sec:['op']},sup_op:{t:'مشرف التشغيل والصيانة',sec:['op'],sup:true}};
+const ROLES={cs:{t:'موظف ميداني',sec:['cs']},sup_cs:{t:'مشرف',sec:['cs'],sup:true},op:{t:'فني تشغيل وصيانة',sec:['op']},sup_op:{t:'مشرف التشغيل والصيانة',sec:['op'],sup:true}};
 Object.assign(S,{staff:[],emp:null,isAdmin:false,staffLoaded:false});
 const staffById=id=>S.staff.find(x=>x.id===id);
 function myName(){ return S.emp?.name || (GH.me()&&staffById(GH.me())?.name) || (S.isAdmin?'Abdulsalam':''); }
@@ -1724,7 +1773,6 @@ function hasPerm(p){ if(S.isAdmin||isSup()) return true; if(!S.emp) return false
 function canW(){ return S.canWrite!==false && hasPerm(S.section==='op'?'ops':'visit'); }
 function canExp(){ return isSup()||hasPerm('export'); }
 function applyRole(){
-  $('#sec-cs').hidden=!canSec('cs'); $('#sec-op').hidden=!canSec('op');
   $('.topbar .seg').hidden=!(canSec('cs')&&canSec('op'));
   if(!canSec(S.section)) setSection(canSec('cs')?'cs':'op');
   const b=$('#meBtn'); const nm=S.isAdmin&&!S.emp?'(—)':(S.emp?.name||'');
@@ -1733,8 +1781,8 @@ function applyRole(){
 }
 function showLock(mode){
   const L0=$('#lock'); L0.hidden=false;
-  if(mode==='blocked'){ L0.innerHTML=`<div class="lock-box"><div class="lock-logo">${svgI('drop')}</div><h1>مركز الغماس</h1><p class="muted">هذا الحساب غير مفعّل أو غير مسجّل كموظف. راجع المدير.</p><button class="btn" id="lgOut">تسجيل الخروج</button></div>`; $('#lgOut').onclick=()=>GH.logout(); return; }
-  L0.innerHTML=`<div class="lock-box"><div class="lock-logo">${svgI('drop')}</div><h1>مركز الغماس</h1><p class="muted">سجّل دخولك باسم المستخدم وكلمة المرور</p>
+  if(mode==='blocked'){ L0.innerHTML=`<div class="lock-box"><div class="lock-logo">${svgI('drop')}</div><h1>متابعة مركز الغماس</h1><p class="muted">هذا الحساب غير مفعّل أو غير مسجّل كموظف. راجع المدير.</p><button class="btn" id="lgOut">تسجيل الخروج</button></div>`; $('#lgOut').onclick=()=>GH.logout(); return; }
+  L0.innerHTML=`<div class="lock-box"><div class="lock-logo">${svgI('drop')}</div><h1>متابعة مركز الغماس</h1><p class="muted">سجّل دخولك باسم المستخدم وكلمة المرور</p>
     <div class="fld"><label for="lgU">اسم المستخدم</label><input id="lgU" type="text" dir="ltr" autocapitalize="none" autocomplete="username"></div>
     <div class="fld"><label for="lgP">كلمة المرور</label><input id="lgP" type="password" dir="ltr" autocomplete="current-password"></div>
     <div id="lgM" class="small" style="min-height:20px;color:var(--c-bad)"></div>
@@ -1759,12 +1807,13 @@ function openMe(){
       <div class="list">${list.length?list.map(x=>`<button class="item" data-id="${esc(x.id)}"><span class="dot" style="background:var(${x.active===false?'--c-pend':ROLES[x.role]?.sup?'--accent':'--c-ok'})"></span><span class="main"><b>${esc(x.name)}</b><span>${ROLES[x.role]?.t||''}${x.username?' · '+esc(x.username):''}${x.active===false?' · موقوف':''}</span></span></button>`).join(''):'<div class="empty">لم تضف أي موظف بعد.</div>'}</div>
       ${S.isAdmin?'':'<p class="small muted" style="margin:0">يمكنك إضافة موظفين جدد. تعديل الموظفين الحاليين للمدير فقط.</p>'}`;
   }
-  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
+  openSheet(S.isAdmin?'الإعدادات · الموظفون':'الإعدادات',body,`${canManage?'<button class="btn primary" id="stAdd">إضافة موظف</button>':''}${S.isAdmin&&S.registry.size===0?'<button class="btn primary" id="admImp">استيراد البيانات الأولية</button>':''}${S.isAdmin?'<button class="btn" id="admLock">استيراد قائمة المتعدين</button><button class="btn" id="admSticker">استيراد قائمة الملصقات</button><button class="btn primary" id="admUpd">تحديث من ملف النظام</button><button class="btn" id="admDelOut" style="color:#b91c1c">حذف السجلات خارج النطاق</button><button class="btn primary" id="admCust">استيراد قائمة العملاء</button>':''}<button class="btn" id="stOut">تسجيل الخروج</button>`);
   $('#stAdd')&&($('#stAdd').onclick=()=>openStaffForm());
   $('#admImp')&&($('#admImp').onclick=importInitial);
   $('#admLock')&&($('#admLock').onclick=()=>pickStatusFile('lock'));
   $('#admSticker')&&($('#admSticker').onclick=()=>pickStatusFile('sticker'));
   $('#admUpd')&&($('#admUpd').onclick=()=>pickUpdateFile());
+  $('#admCust')&&($('#admCust').onclick=()=>pickCustFile());
   $('#admDelOut')&&($('#admDelOut').onclick=()=>admDelOutside());
   $('#stOut').onclick=()=>GH.logout();
   if(S.isAdmin) $('.sheet').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>openStaffForm(b.dataset.id));
@@ -1777,7 +1826,7 @@ function openStaffForm(id){
   openSheet(x?'تعديل موظف':'إضافة موظف',`<div class="fld"><label for="sfN">الاسم</label><input id="sfN" type="text" value="${esc(x?.name||'')}"></div>
     <div class="fld"><label for="sfM">رقم الجوال</label><input id="sfM" type="tel" dir="ltr" value="${esc(x?.mobile||'')}" placeholder="05xxxxxxxx"></div>
     ${fields}
-    <div class="fld"><span class="lbl">الدور</span><div class="opts" id="sfR">${Object.entries(ROLES).filter(([k])=>S.isAdmin||!ROLES[k].sup).map(([k,v])=>`<button type="button" data-k="${k}" aria-pressed="${k===role}">${v.t}</button>`).join('')}</div></div>
+    <div class="fld"><span class="lbl">الدور</span><div class="opts" id="sfR">${Object.entries(ROLES).filter(([k])=>['cs','sup_cs'].includes(k)&&(S.isAdmin||!ROLES[k].sup)).map(([k,v])=>`<button type="button" data-k="${k}" aria-pressed="${k===role}">${v.t}</button>`).join('')}</div></div>
     <div class="fld" id="sfPW"><span class="lbl">الصلاحيات الميدانية للموظف</span>${PERMS.map(([k,t])=>`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="sfP" value="${k}" ${(x?.perms||['visit','ops']).includes(k)?'checked':''}> ${t}</label>`).join('')}</div>
     <p class="small muted" style="margin:0">الموظف يرى قسمه فقط. المشرف يرى قسمه مع المتابعة والتصدير والتقارير.</p>
     ${S.isAdmin?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sfBoth" ${x?.both?'checked':''}> الاطلاع على خدمات العملاء والتشغيل معاً</label>`:''}
@@ -1804,7 +1853,7 @@ function openStaffForm(id){
 }
 function telBtn(m){ const d=String(m||'').replace(/\D/g,''); if(!d) return ''; const intl=d.startsWith('0')?'966'+d.slice(1):d.startsWith('5')?'966'+d:d; return `<a class="btn" href="tel:+${intl}" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;padding:6px 12px">📞 اتصال</a>`; }
 function showCreds(e,username,pw){
-  const msg=`السلام عليكم ${e.name}،\nتم تسجيلك في تطبيق مركز الغماس بصفة: ${ROLES[e.role].t}.\nاسم المستخدم: ${username}\nكلمة المرور: ${pw}\nرابط التطبيق: ${S.settings.appUrl||''}\nالرجاء عدم مشاركة البيانات مع أحد.`;
+  const msg=`السلام عليكم ${e.name}،\nتم تسجيلك في تطبيق متابعة مركز الغماس بصفة: ${ROLES[e.role].t}.\nاسم المستخدم: ${username}\nكلمة المرور: ${pw}\nرابط التطبيق: ${S.settings.appUrl||''}\nالرجاء عدم مشاركة البيانات مع أحد.`;
   const m=(e.mobile||'').replace(/\D/g,''); const intl=m.startsWith('0')?'966'+m.slice(1):m.startsWith('5')?'966'+m:m;
   openSheet('بيانات دخول الموظف',`<div class="card" style="text-align:center"><div class="small muted">${esc(e.name)} · ${ROLES[e.role].t}</div><div class="small">اسم المستخدم</div><div class="pin-show num" dir="ltr">${esc(username)}</div><div class="small">كلمة المرور</div><div class="pin-show num" dir="ltr">${esc(pw)}</div><div class="small" style="color:var(--c-bad)">تظهر البيانات مرة واحدة فقط. أرسلها الآن أو انسخها.</div></div>
     <textarea id="pinMsgT" style="width:100%;min-height:120px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)">${esc(msg)}</textarea>`,
